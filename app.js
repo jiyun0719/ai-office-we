@@ -28,7 +28,8 @@
     acked: {},
     sentLocal: {},
     timers: {},
-    busy: false
+    busy: false,
+    stopping: false
   };
 
   var el = {};
@@ -622,11 +623,11 @@
   }
 
   async function stopMeeting() {
-    if (state.busy || !pendingItems().length) {
+    if (state.stopping || !pendingItems().length) {
       updateStopBar();
       return;
     }
-    state.busy = true;
+    state.stopping = true;
     el.stopMeeting.disabled = true;
     el.stopMeeting.textContent = '중지하는 중…';
     try {
@@ -639,7 +640,7 @@
     } catch (e) {
       el.roomSync.textContent = e.message || '중지하지 못했어요.';
     } finally {
-      state.busy = false;
+      state.stopping = false;
       el.stopMeeting.disabled = false;
       el.stopMeeting.textContent = '🛑 회의 중지';
       updateStopBar();

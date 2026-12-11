@@ -9,7 +9,7 @@ window.AI_OFFICE_CONFIG = {
   // 김지윤 님 구글 OAuth 클라이언트 ID (웹 애플리케이션). 공개 값이며 비밀이 아니다.
   GOOGLE_CLIENT_ID: "203509700309-hcnv9cd33vt1jim07t8t36j8dikg56qu.apps.googleusercontent.com",
   // Render 배포가 끝나면 아래 주소를 실제 서비스 주소로 바꾼다. (예: https://ai-office-relay.onrender.com)
-  RELAY_BASE_URL: "https://YOUR-RELAY.onrender.com",
+  RELAY_BASE_URL: "https://ai-office-relay-ng3v.onrender.com",
   // 화면에 표시할 안내 문구(선택)
   HINT: "피클AI · 메타 뮤즈"
 };

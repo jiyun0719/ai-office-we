@@ -129,7 +129,7 @@
       var p = JSON.parse(raw);
       if (p.target === 'muse' || p.target === 'pickle') state.target = p.target;
       if (p.mode === 'meeting' || p.mode === 'single') state.mode = p.mode;
-      if ([4, 6, 8, 10].indexOf(Number(p.turns)) !== -1) state.turns = Number(p.turns);
+      if ([4, 6, 8, 10, 20].indexOf(Number(p.turns)) !== -1) state.turns = Number(p.turns);
     } catch (e) { /* 무시 */ }
   }
 

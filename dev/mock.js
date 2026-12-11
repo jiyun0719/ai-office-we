@@ -50,34 +50,49 @@
 
   function copy(item) { return JSON.parse(JSON.stringify(item)); }
 
+  // ?no=meeting 이면 회의 항목 없이(직전 회의 없음 상태 확인용) 응답한다.
+  var noMeetings = /(?:^|[?&])no=meeting(?:&|$)/.test(String(location.search || ''));
+  function visible() {
+    return noMeetings ? feed.filter(function (i) { return !i.meeting_id; }) : feed;
+  }
+  var sent = [];
+
   window.AI_OFFICE_MOCK = {
+    sent: sent,
     handle: function (path, opts) {
       opts = opts || {};
       var method = opts.method || 'GET';
       var body = opts.body || {};
 
       if (path.indexOf('/api/agent-chat/feed') === 0) {
-        return Promise.resolve({ ok: true, items: feed.map(copy), count: feed.length, server_time: iso(0), read_only: true });
+        var rows = visible();
+        return Promise.resolve({ ok: true, items: rows.map(copy), count: rows.length, server_time: iso(0), read_only: true });
       }
       if (path.indexOf('/api/muse-chat/replies') === 0) {
-        var done = feed.filter(function (i) { return i.status === 'done'; });
+        var done = visible().filter(function (i) { return i.status === 'done'; });
         return Promise.resolve({ ok: true, items: done.map(copy), count: done.length, server_time: iso(0) });
       }
       if (path.indexOf('/api/muse-chat/pending') === 0) {
-        var pending = feed.filter(function (i) { return i.status === 'pending'; });
+        var pending = visible().filter(function (i) { return i.status === 'pending'; });
         return Promise.resolve({ ok: true, items: pending.map(copy), count: pending.length });
       }
       if (path.indexOf('/api/muse-chat/send') === 0 && method === 'POST') {
         var turns = Number(body.meeting_turns || 1);
+        // 서버(main.py)와 같게 body.topic이 있으면 그 값을 주제로 쓴다.
+        var topic = body.topic ? String(body.topic) : (turns > 1 ? String(body.message).slice(0, 40) : null);
+        sent.push({
+          message: String(body.message), topic: topic, meeting_turns: turns,
+          source: body.source || null, at: iso(0)
+        });
         var item = {
-          id: 'it_mock_' + Date.now(),
+          id: 'it_mock_' + Date.now() + '_' + sent.length,
           message: turns > 1
-            ? '[자동 회의 1/' + turns + '] 주제: ' + String(body.message).slice(0, 24) + '\n\n' + body.message + '\n\n역할: 기획·아이디어·카피'
+            ? '[자동 회의 1/' + turns + '] 주제: ' + topic + '\n\n' + body.message + '\n\n역할: 기획·아이디어·카피'
             : body.message,
           source: turns > 1 ? 'agent-room' : (body.source || 'web'),
           status: 'pending', reply: null, created_at: iso(0), replied_at: null, acked: false,
           meeting_id: turns > 1 ? 'mt_' + Date.now() : null,
-          topic: turns > 1 ? String(body.message).slice(0, 24) : null,
+          topic: topic,
           turn_index: 1, max_turns: turns, turns_left: Math.max(0, turns - 1)
         };
         feed.push(item);

@@ -29,7 +29,9 @@
     sentLocal: {},
     timers: {},
     busy: false,
-    stopping: false
+    stopping: false,
+    resume: false,
+    resumeCtx: null
   };
 
   var el = {};
@@ -62,6 +64,8 @@
     el.stopBar = $('stop-bar');
     el.stopMeeting = $('stop-meeting');
     el.turnPills = $('turn-pills');
+    el.resumeChip = $('resume-chip');
+    el.resumePreview = $('resume-preview');
     el.tidy = $('tidy');
     el.restore = $('restore');
   }
@@ -369,7 +373,7 @@
       li.appendChild(top);
 
       var msg = item.meeting_id ? (parseHeader(item.message) || {}).body || item.message : item.message;
-      li.appendChild(h('div', 'desk-item-msg', msg));
+      li.appendChild(h('div', 'desk-item-msg', stripResumeContext(msg)));
 
       if (item.stopped) {
         var stopRow = h('div');
@@ -478,7 +482,7 @@
   /* ------------------------------------------------------------------ 에이전트 채팅방 */
   function mineBubble(item) {
     var header = parseHeader(item.message);
-    var text = stripRoleHints(header ? header.body : item.message);
+    var text = stripResumeContext(stripRoleHints(header ? header.body : item.message));
     var wrap = h('div', 'msg-row mine');
     if (item.meeting_id && header && topicDiffers(header.topic, text)) {
       var topic = h('div', 'topic-line');
@@ -598,6 +602,135 @@
     el.transcript.scrollTop = el.transcript.scrollHeight;
   }
 
+  /* --------------------------------------------------- 직전 회의 이어서 */
+  var RESUME_HEAD = '[직전 회의 이어서]';
+  var RESUME_BODY_HEAD = '[새 요청]';
+  var RESUME_DEFAULT = '직전 회의 결론을 이어서 실행 단계와 세부 방안을 더 깊이 논의해 주세요.';
+
+  // 피드에서 가장 최근에 끝난 회의의 주제와 마지막 답변을 찾는다. 끝난 회의가 없으면 가장 최근 답변이 있는 회의 턴을 쓴다.
+  function lastMeetingContext() {
+    var items = state.feed || [];
+    var fallback = null;
+    for (var i = items.length - 1; i >= 0; i--) {
+      var it = items[i];
+      if (!it || !it.meeting_id || it.stopped) continue;
+      if (it.status !== 'done' || !it.reply) continue;
+      var header = parseHeader(it.message);
+      var ctx = {
+        meetingId: it.meeting_id,
+        topic: String(it.topic || (header && header.topic) || '').trim() || '직전 회의',
+        reply: String(it.reply),
+        at: it.replied_at || it.created_at || ''
+      };
+      if (Number(it.turns_left) === 0) return ctx;
+      if (!fallback) fallback = ctx;
+    }
+    return fallback;
+  }
+
+  function oneLine(text) {
+    return String(text || '').replace(/\s+/g, ' ').trim();
+  }
+
+  // 답변이 길어서 문장 경계에서 잘라 한 줄로 요약한다.
+  function summarize(text, limit) {
+    var t = oneLine(text);
+    var max = limit || 240;
+    if (t.length <= max) return t;
+    var cut = t.slice(0, max);
+    var end = Math.max(
+      cut.lastIndexOf('. '), cut.lastIndexOf('! '), cut.lastIndexOf('? '),
+      cut.lastIndexOf('다. '), cut.lastIndexOf('요. ')
+    );
+    if (end >= Math.floor(max * 0.4)) cut = cut.slice(0, end + 1);
+    return cut.replace(/[\s.,;:!?]+$/, '') + '…';
+  }
+
+  function buildResumeMessage(ctx, request) {
+    var head = [
+      RESUME_HEAD,
+      '주제: ' + ctx.topic,
+      '직전 결론: ' + summarize(ctx.reply, 240),
+      '',
+      RESUME_BODY_HEAD
+    ].join('\n') + '\n';
+    var body = String(request || '');
+    // 서버 message 상한(4000자)을 넘지 않게 새 요청 쪽을 줄인다.
+    var room = 4000 - head.length;
+    if (body.length > room) body = body.slice(0, Math.max(0, room - 1)).replace(/\s+$/, '') + '…';
+    return head + body;
+  }
+
+  // 말풍선에는 새 요청만 보이게 맥락 블록을 걷어낸다.
+  function stripResumeContext(text) {
+    var t = String(text || '');
+    if (t.indexOf(RESUME_HEAD) !== 0) return t;
+    var at = t.indexOf(RESUME_BODY_HEAD);
+    if (at === -1) return t;
+    return t.slice(at + RESUME_BODY_HEAD.length).trim();
+  }
+
+  // 회의 헤더 주제가 '[직전 회의 이어서]'로 오염되지 않게 새 요청에서 짧게 뽑아 보낸다.
+  function shortTopic(text) {
+    var first = String(text || '').split('\n')
+      .map(function (line) { return line.trim(); })
+      .filter(Boolean)[0] || '직전 회의 이어서';
+    first = oneLine(first);
+    return first.length <= 40 ? first : first.slice(0, 39).replace(/[\s.,;:]+$/, '') + '…';
+  }
+
+  function setResume(on) {
+    if (on) {
+      var ctx = lastMeetingContext();
+      state.resumeCtx = ctx || null;
+      state.resume = Boolean(ctx);
+    } else {
+      state.resume = false;
+      state.resumeCtx = null;
+    }
+    syncResumeUi();
+  }
+
+  function syncResumeUi() {
+    if (!el.resumeChip) return;
+    var active = Boolean(state.resume && state.resumeCtx);
+    var ctx = active ? state.resumeCtx : lastMeetingContext();
+    var available = Boolean(ctx);
+    el.resumeChip.classList.toggle('is-active', active);
+    el.resumeChip.classList.toggle('is-off', !active && !available);
+    el.resumeChip.setAttribute('aria-pressed', active ? 'true' : 'false');
+    // 직전 회의가 없어도 누를 수는 있게 둔다(누르면 왜 못 쓰는지 한 줄로 안내).
+    el.resumeChip.setAttribute('aria-disabled', 'false');
+    el.resumeChip.title = active
+      ? '직전 회의 맥락이 함께 전송돼요. 보내면 자동으로 꺼져요.'
+      : (available ? '직전 회의 결론을 이어서 물어봐요' : '회의를 한 번 하면 이어서 물어볼 수 있어요');
+    if (el.resumePreview) {
+      el.resumePreview.classList.toggle('is-active', active);
+      if (active) el.resumePreview.textContent = '주제 · ' + ctx.topic + ' · ' + summarize(ctx.reply, 34);
+      else if (available) el.resumePreview.textContent = '직전 회의 · ' + ctx.topic;
+      else el.resumePreview.textContent = '이어갈 회의 없음';
+    }
+    if (el.roomInput) {
+      el.roomInput.placeholder = active ? '비워 두면 직전 결론을 이어요' : '채팅방에 말 걸기';
+    }
+  }
+
+  function toggleResume() {
+    if (state.resume) {
+      setResume(false);
+      el.roomSync.textContent = '직전 회의 이어서를 껐어요';
+      return;
+    }
+    var ctx = lastMeetingContext();
+    if (!ctx) {
+      syncResumeUi();
+      el.roomSync.textContent = '이어갈 직전 회의가 아직 없어요';
+      return;
+    }
+    setResume(true);
+    el.roomSync.textContent = '🔄 ' + ctx.topic + ' 이어서 · 보내면 자동 해제';
+  }
+
   /* ------------------------------------------------------------------ 회의 중지 */
   function pendingItems() {
     return (state.feed || []).filter(function (i) { return i.status === 'pending'; });
@@ -652,6 +785,7 @@
       var data = await api('/api/agent-chat/feed?limit=60');
       state.feed = data.items || [];
       renderRoom();
+      syncResumeUi();
       el.roomSync.textContent = '마지막 동기화 ' + fmtTime(data.server_time || new Date().toISOString());
       autoAckDesk();
     } catch (e) {
@@ -660,13 +794,17 @@
   }
 
   async function sendRoom() {
-    var text = el.roomInput.value.trim();
-    if (!text || state.busy) return;
+    var typed = el.roomInput.value.trim();
+    var resume = state.resume && state.resumeCtx ? state.resumeCtx : null;
+    // 토글을 켠 채 입력창을 비워 두면 기본 요청으로 보낸다.
+    var request = typed || (resume ? RESUME_DEFAULT : '');
+    if (!request || state.busy) return;
     state.busy = true;
     var button = el.roomForm.querySelector('.send-btn');
     button.disabled = true;
     try {
-      var payload = { message: text };
+      var payload = { message: resume ? buildResumeMessage(resume, request) : request };
+      if (resume) payload.topic = shortTopic(request);
       if (state.mode === 'meeting') {
         payload.meeting_turns = state.turns;
       } else {
@@ -675,13 +813,18 @@
       }
       var res = await api('/api/muse-chat/send', { method: 'POST', body: payload });
       el.roomInput.value = '';
+      el.roomInput.style.height = 'auto';
       state.sentLocal[res.item.id] = true;
       state.feed = state.feed.concat([res.item]);
+      // 다음 질문에 옛 맥락이 붙지 않도록 보낸 뒤에는 토글을 자동으로 끈다.
+      if (resume) setResume(false);
       renderRoom();
       scrollRoomToEnd();
-      el.roomSync.textContent = state.mode === 'meeting'
-        ? '🤝 자동 회의 ' + state.turns + '턴을 시작했어요'
-        : '💬 질문을 보냈어요';
+      el.roomSync.textContent = resume
+        ? '🔄 직전 회의 이어서 보냄 · 토글 자동 해제'
+        : (state.mode === 'meeting'
+          ? '🤝 자동 회의 ' + state.turns + '턴을 시작했어요'
+          : '💬 질문을 보냈어요');
     } catch (e) {
       el.roomSync.textContent = e.message || '보내지 못했어요';
     } finally {
@@ -729,6 +872,7 @@
 
     el.deskForm.addEventListener('submit', function (ev) { ev.preventDefault(); sendDesk(); });
     el.roomForm.addEventListener('submit', function (ev) { ev.preventDefault(); sendRoom(); });
+    if (el.resumeChip) el.resumeChip.addEventListener('click', toggleResume);
     if (el.stopMeeting) el.stopMeeting.addEventListener('click', stopMeeting);
     el.deskRefresh.addEventListener('click', function () { refreshDesk().catch(function () {}); });
 
@@ -765,6 +909,8 @@
       state.feed = [];
       state.desk = [];
       state.pendingId = null;
+      state.resume = false;
+      state.resumeCtx = null;
       updateStopBar();
       showLogin('');
     });

@@ -93,6 +93,8 @@ body { display: flex; justify-content: center; }
   padding: 5px 10px;
   cursor: pointer;
   font-family: inherit;
+  white-space: nowrap;
+  flex: 0 0 auto;
 }
 .ghost-btn:active { background: #f0f0ec; }
 
@@ -226,8 +228,8 @@ body { display: flex; justify-content: center; }
 
 /* ---------------------------------------------------------------- 채팅방 */
 .room-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.sync { font-size: 11px; color: #9ca3af; }
-.room-actions { display: flex; gap: 6px; }
+.sync { flex: 1 1 auto; min-width: 0; font-size: 11px; color: #9ca3af; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.room-actions { flex: 0 0 auto; display: flex; gap: 6px; }
 
 #tab-desk { overflow-y: auto; }
 
@@ -354,6 +356,39 @@ body { display: flex; justify-content: center; }
   cursor: pointer;
 }
 .pill.is-active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+/* 직전 회의 이어서 토글: 입력창 위 한 줄, 켜면 맥락 미리보기가 붙는다 */
+.resume-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.resume-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  min-height: 30px;
+  border: 1px dashed #b9c0cc;
+  background: #f7f8fb;
+  color: #4a5568;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.resume-chip:active { background: #eef1f7; }
+.resume-chip.is-active { border-style: solid; border-color: var(--accent); background: var(--accent); color: #fff; }
+.resume-chip.is-off { border-style: dashed; color: #a3a9b4; background: #fbfbf9; }
+.resume-preview {
+  flex: 1 1 120px;
+  min-width: 0;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: #9ca3af;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.resume-preview.is-active { color: #4a5568; font-weight: 600; }
 
 /* 가는 화면(≤360px) 보정 */
 @media (max-width: 360px) {

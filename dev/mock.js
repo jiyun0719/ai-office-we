@@ -88,6 +88,25 @@
         feed.forEach(function (i) { if (ids.indexOf(i.id) !== -1) i.acked = true; });
         return Promise.resolve({ ok: true, acked: ids.length });
       }
+      if (path.indexOf('/api/muse-chat/stop') === 0 && method === 'POST') {
+        var meetingId = body && body.meeting_id ? String(body.meeting_id) : null;
+        var targets = feed.filter(function (i) {
+          return i.status === 'pending' && (!meetingId || i.meeting_id === meetingId);
+        });
+        targets.forEach(function (i) {
+          i.status = 'done';
+          i.turns_left = 0;
+          i.acked = true;
+          i.replied_at = iso(0);
+          i.reply = '[사용자가 회의를 중지했습니다]';
+          i.stopped = true;
+          i.stopped_at = iso(0);
+        });
+        return Promise.resolve({
+          ok: true, meeting_id: meetingId, stopped: targets.length, stopped_at: iso(0),
+          items: targets.map(copy), note: targets.length + '개 항목을 중지했습니다.'
+        });
+      }
       if (path.indexOf('/api/muse-chat/reply') === 0) {
         var target = feed.filter(function (i) { return i.id === body.id; })[0];
         if (target) {

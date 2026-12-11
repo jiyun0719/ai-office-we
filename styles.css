@@ -281,6 +281,40 @@ body { display: flex; justify-content: center; }
 }
 .relay-badge.is-done { background: #e9eef7; color: #46587a; }
 .relay-badge.is-end { background: #111; color: #fff; }
+.relay-badge.is-stopped { background: #fff1f0; color: #a3261b; border: 1px solid #f3b6b1; }
+
+/* 중지된 항목 안내 */
+.stopped-note {
+  align-self: center;
+  max-width: 92%;
+  text-align: center;
+  font-size: 11px;
+  color: #a3261b;
+  background: #fff1f0;
+  border: 1px dashed #f0b4ae;
+  border-radius: 999px;
+  padding: 5px 12px;
+  line-height: 1.4;
+}
+
+/* 회의 중지 버튼: 입력창 바로 위, 엄지로 누르기 쉬운 크기 */
+.stop-bar { flex: 0 0 auto; padding: 2px 0 0; }
+.stop-btn {
+  width: 100%;
+  min-height: 42px;
+  border: 1px solid #f0b4ae;
+  background: #fff1f0;
+  color: #a3261b;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  border-radius: 12px;
+  cursor: pointer;
+  padding: 10px 12px;
+}
+.stop-btn:active { background: #ffe3e0; }
+.stop-btn:disabled { opacity: 0.55; cursor: default; }
+.badge-stop { font-size: 11px; color: #a3261b; background: #fff1f0; border: 1px solid #f3b6b1; border-radius: 999px; padding: 3px 8px; }
 
 .tidy-divider {
   align-self: center;

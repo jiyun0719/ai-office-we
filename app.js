@@ -58,6 +58,8 @@
     el.roomInput = $('room-input');
     el.roomHint = $('room-hint');
     el.roomSync = $('room-sync');
+    el.stopBar = $('stop-bar');
+    el.stopMeeting = $('stop-meeting');
     el.turnPills = $('turn-pills');
     el.tidy = $('tidy');
     el.restore = $('restore');
@@ -368,7 +370,11 @@
       var msg = item.meeting_id ? (parseHeader(item.message) || {}).body || item.message : item.message;
       li.appendChild(h('div', 'desk-item-msg', msg));
 
-      if (item.reply) {
+      if (item.stopped) {
+        var stopRow = h('div');
+        stopRow.appendChild(h('span', 'badge-stop', '🛑 사용자가 중지함'));
+        li.appendChild(stopRow);
+      } else if (item.reply) {
         li.appendChild(h('div', 'desk-item-reply', item.reply));
       } else if (item.status === 'pending') {
         var wait = h('div');
@@ -396,7 +402,10 @@
     autoAckDesk();
     if (state.pendingId) {
       var found = items.filter(function (i) { return i.id === state.pendingId; })[0];
-      if (found && found.reply) {
+      if (found && found.stopped) {
+        setDeskStatus('요청을 중지했어요.', null);
+        state.pendingId = null;
+      } else if (found && found.reply) {
         setDeskStatus('답변이 도착했어요.', null);
         state.pendingId = null;
       } else if (found) {
@@ -504,6 +513,9 @@
     var last = done && Number(item.turns_left) === 0;
     var text;
     var cls = 'relay-badge';
+    if (item.stopped) {
+      return h('div', 'relay-badge is-stopped', '🛑 회의 ' + n + '/' + max + ' · 사용자가 중지');
+    }
     if (last) {
       text = '🤝 회의 ' + n + '/' + max + ' · 회의 종료';
       cls += ' is-end';
@@ -516,12 +528,28 @@
     return h('div', cls, text);
   }
 
+  // 중지된 항목은 답변 대신 '중지됨' 한 줄로 보여 준다.
+  function stoppedNote(item) {
+    var header = parseHeader(item.message);
+    var max = item.max_turns || (header || {}).max || 0;
+    var n = item.turn_index || (header || {}).turn || 0;
+    var text = item.meeting_id
+      ? '🛑 회의 ' + n + '/' + max + ' 중지됨 · 다음 턴은 오지 않아요'
+      : '🛑 답변을 기다리다 중지했어요';
+    return h('div', 'stopped-note', text);
+  }
+
   function buildRoomNodes() {
     var groups = [];
     (state.feed || []).forEach(function (item) {
       var group = [];
       var isRelay = Boolean(item.meeting_id) && Number(item.turn_index) > 1;
-      if (isRelay) {
+      if (item.stopped && isRelay) {
+        group.push(relayBadge(item));
+      } else if (item.stopped) {
+        group.push(mineBubble(item));
+        group.push(stoppedNote(item));
+      } else if (isRelay) {
         group.push(relayBadge(item));
         if (item.reply) group.push(theirsBubble(item));
         else if (item.status === 'pending') group.push(h('div', 'waiting', '답변을 기다리는 중…'));
@@ -544,6 +572,7 @@
       groups = groups.slice(-TIDY_KEEP);
     }
     el.transcript.innerHTML = '';
+    updateStopBar();
     if (!groups.length) {
       el.transcript.appendChild(h('p', 'empty', '아직 대화가 없어요.\n아래에서 피클AI나 메타 뮤즈에게 말을 걸어 보세요.'));
       return;
@@ -566,6 +595,55 @@
   function scrollRoomToEnd() {
     if (!el.transcript) return;
     el.transcript.scrollTop = el.transcript.scrollHeight;
+  }
+
+  /* ------------------------------------------------------------------ 회의 중지 */
+  function pendingItems() {
+    return (state.feed || []).filter(function (i) { return i.status === 'pending'; });
+  }
+
+  // 진행 중인 항목이 한 회의뿐이면 그 회의만, 섞이면 대기 중인 모든 항목을 멈춘다.
+  function stopPayload() {
+    var meetingIds = {};
+    var hasSingle = false;
+    pendingItems().forEach(function (i) {
+      if (i.meeting_id) meetingIds[i.meeting_id] = true;
+      else hasSingle = true;
+    });
+    var ids = Object.keys(meetingIds);
+    if (!hasSingle && ids.length === 1) return { meeting_id: ids[0] };
+    return {};
+  }
+
+  function updateStopBar() {
+    if (!el.stopBar) return;
+    var show = pendingItems().length > 0;
+    el.stopBar.hidden = !show;
+  }
+
+  async function stopMeeting() {
+    if (state.busy || !pendingItems().length) {
+      updateStopBar();
+      return;
+    }
+    state.busy = true;
+    el.stopMeeting.disabled = true;
+    el.stopMeeting.textContent = '중지하는 중…';
+    try {
+      var res = await api('/api/muse-chat/stop', { method: 'POST', body: stopPayload() });
+      await refreshRoom();
+      el.roomSync.textContent = res && res.stopped
+        ? '🛑 ' + res.stopped + '개 항목을 중지했어요. 다음 턴은 오지 않아요.'
+        : '멈출 항목이 이미 없어요.';
+      refreshDesk().catch(function () { /* 무시 */ });
+    } catch (e) {
+      el.roomSync.textContent = e.message || '중지하지 못했어요.';
+    } finally {
+      state.busy = false;
+      el.stopMeeting.disabled = false;
+      el.stopMeeting.textContent = '🛑 회의 중지';
+      updateStopBar();
+    }
   }
 
   async function refreshRoom() {
@@ -650,6 +728,7 @@
 
     el.deskForm.addEventListener('submit', function (ev) { ev.preventDefault(); sendDesk(); });
     el.roomForm.addEventListener('submit', function (ev) { ev.preventDefault(); sendRoom(); });
+    if (el.stopMeeting) el.stopMeeting.addEventListener('click', stopMeeting);
     el.deskRefresh.addEventListener('click', function () { refreshDesk().catch(function () {}); });
 
     [el.deskInput, el.roomInput].forEach(function (ta) {
@@ -685,6 +764,7 @@
       state.feed = [];
       state.desk = [];
       state.pendingId = null;
+      updateStopBar();
       showLogin('');
     });
 

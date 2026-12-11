@@ -913,6 +913,10 @@
         el.roomSync.textContent = '끼어들 내용을 먼저 입력해 주세요';
         return;
       }
+      if (typed.length > 1000) {
+        el.roomSync.textContent = '끼어들기는 1000자까지 보낼 수 있어요 (' + typed.length + '자)';
+        return;
+      }
       if (state.busy) return;
       state.busy = true;
       var interjectButton = el.roomForm.querySelector('.send-btn');

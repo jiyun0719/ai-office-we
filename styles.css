@@ -390,6 +390,53 @@ body { display: flex; justify-content: center; }
 }
 .resume-preview.is-active { color: #4a5568; font-weight: 600; }
 
+/* 회의 중 끼어들기 토글: 진행 중인 회의가 있을 때만 입력창 위에 뜬다 */
+.interject-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.interject-chip {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  min-height: 32px;
+  border: 1px dashed #b9c0cc;
+  background: #f7f8fb;
+  color: #4a5568;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  padding: 6px 10px;
+  border-radius: 999px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.interject-chip:active { background: #e7eefb; }
+.interject-chip.is-active {
+  border-style: solid;
+  border-color: #2f6bd8;
+  background: #eaf2ff;
+  color: #1b4b8f;
+  box-shadow: inset 0 0 0 1px #2f6bd8;
+}
+.interject-chip.is-off { border-style: dashed; color: #a3a9b4; background: #fbfbf9; }
+.interject-preview {
+  flex: 1 1 120px;
+  min-width: 0;
+  font-size: 10.5px;
+  line-height: 1.4;
+  color: #9ca3af;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.interject-preview.is-active { color: #1b4b8f; font-weight: 600; }
+
+/* 중간 개입 말풍선: 내가 던진 한마디가 그 턴에 붙어 보인다 */
+.bubble.interject {
+  background: #eaf2ff;
+  border: 1px solid #b9cff5;
+  color: #1b4b8f;
+  border-bottom-right-radius: 5px;
+}
+
 /* 가는 화면(≤360px) 보정 */
 @media (max-width: 360px) {
   .who { display: none; }

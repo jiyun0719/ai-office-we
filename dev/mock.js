@@ -56,9 +56,11 @@
     return noMeetings ? feed.filter(function (i) { return !i.meeting_id; }) : feed;
   }
   var sent = [];
+  var interjected = [];  // /api/muse-chat/interject 로 들어온 끼어들기(qa_web.py가 검사)
 
   window.AI_OFFICE_MOCK = {
     sent: sent,
+    interjected: interjected,
     handle: function (path, opts) {
       opts = opts || {};
       var method = opts.method || 'GET';
@@ -97,6 +99,28 @@
         };
         feed.push(item);
         return Promise.resolve({ ok: true, item: copy(item) });
+      }
+      if (path.indexOf('/api/muse-chat/interject') === 0 && method === 'POST') {
+        var text = String(body.text || '').trim();
+        var meetingId = body.meeting_id ? String(body.meeting_id) : null;
+        var pendingMeetings = feed.filter(function (i) {
+          return i.status === 'pending' && Boolean(i.meeting_id) && (!meetingId || i.meeting_id === meetingId);
+        });
+        var target = pendingMeetings.length ? pendingMeetings[pendingMeetings.length - 1] : null;
+        if (!target) {
+          var missing = new Error('진행 중인 회의가 없습니다');
+          missing.status = 404;
+          return Promise.reject(missing);
+        }
+        target.message = String(target.message) + '\n\n> [지윤 님 중간 개입]: ' + text +
+          '\n위 지윤 님의 중간 의견을 반드시 반영해 이어서 답해 주세요.';
+        target.interjections = (target.interjections || []).concat([{ text: text, created_at: iso(0) }]);
+        interjected.push({ text: text, meeting_id: target.meeting_id, id: target.id });
+        return Promise.resolve({
+          ok: true, meeting_id: target.meeting_id, item: copy(target),
+          interjection: target.interjections[target.interjections.length - 1],
+          count: target.interjections.length, note: '다음 차례 AI가 이 의견을 반영해 답합니다.'
+        });
       }
       if (path.indexOf('/api/muse-chat/ack') === 0) {
         var ids = body.ids || [];

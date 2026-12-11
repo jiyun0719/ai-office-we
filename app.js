@@ -31,7 +31,8 @@
     busy: false,
     stopping: false,
     resume: false,
-    resumeCtx: null
+    resumeCtx: null,
+    interjectOff: false
   };
 
   var el = {};
@@ -66,6 +67,9 @@
     el.turnPills = $('turn-pills');
     el.resumeChip = $('resume-chip');
     el.resumePreview = $('resume-preview');
+    el.interjectRow = $('interject-row');
+    el.interjectChip = $('interject-chip');
+    el.interjectPreview = $('interject-preview');
     el.tidy = $('tidy');
     el.restore = $('restore');
   }
@@ -114,6 +118,14 @@
       .filter(function (line) { return !/^\s*역할:/.test(line); })
       .join('\n')
       .trim();
+  }
+
+  // 서버가 대기 턴 message 끝에 덧붙인 중간 개입 블록은 따로 말풍선으로 그리므로 본문에서 걷어낸다.
+  var INTERJECT_HEAD = '\n\n> [지윤 님 중간 개입]:';
+  function stripInterjectNotes(text) {
+    var t = String(text || '');
+    var at = t.indexOf(INTERJECT_HEAD);
+    return (at === -1 ? t : t.slice(0, at)).trim();
   }
 
   function parseHeader(msg) {
@@ -482,7 +494,7 @@
   /* ------------------------------------------------------------------ 에이전트 채팅방 */
   function mineBubble(item) {
     var header = parseHeader(item.message);
-    var text = stripResumeContext(stripRoleHints(header ? header.body : item.message));
+    var text = stripInterjectNotes(stripResumeContext(stripRoleHints(header ? header.body : item.message)));
     var wrap = h('div', 'msg-row mine');
     if (item.meeting_id && header && topicDiffers(header.topic, text)) {
       var topic = h('div', 'topic-line');
@@ -549,17 +561,30 @@
     (state.feed || []).forEach(function (item) {
       var group = [];
       var isRelay = Boolean(item.meeting_id) && Number(item.turn_index) > 1;
+      var interjections = Array.isArray(item.interjections) ? item.interjections : [];
+      function pushInterjections() {
+        interjections.forEach(function (row) {
+          var text = String((row && row.text) || '').trim();
+          if (!text) return;
+          var wrap = h('div', 'msg-row mine');
+          wrap.appendChild(h('div', 'bubble interject', '💬 중간 개입: ' + text));
+          group.push(wrap);
+        });
+      }
       if (item.stopped && isRelay) {
         group.push(relayBadge(item));
       } else if (item.stopped) {
         group.push(mineBubble(item));
+        pushInterjections();
         group.push(stoppedNote(item));
       } else if (isRelay) {
         group.push(relayBadge(item));
+        pushInterjections();
         if (item.reply) group.push(theirsBubble(item));
         else if (item.status === 'pending') group.push(h('div', 'waiting', '답변을 기다리는 중…'));
       } else {
         group.push(mineBubble(item));
+        pushInterjections();
         if (item.reply) group.push(theirsBubble(item));
         else if (item.status === 'pending') group.push(h('div', 'waiting', '답변을 기다리는 중…'));
       }
@@ -589,6 +614,7 @@
       group.forEach(function (node) { el.transcript.appendChild(node); });
     });
     if (stick) scrollRoomToEnd();
+    syncInterjectUi();
   }
 
   function nearBottom() {
@@ -713,6 +739,7 @@
     if (el.roomInput) {
       el.roomInput.placeholder = active ? '비워 두면 직전 결론을 이어요' : '채팅방에 말 걸기';
     }
+    syncInterjectUi();
   }
 
   function toggleResume() {
@@ -729,6 +756,88 @@
     }
     setResume(true);
     el.roomSync.textContent = '🔄 ' + ctx.topic + ' 이어서 · 보내면 자동 해제';
+  }
+
+  /* ------------------------------------------------------------------ 회의 중 끼어들기 */
+  // 진행 중(대기 중)인 회의 턴만 대상이다. 1회 질문 항목은 끼어들 수 없다.
+  function pendingMeetingTurns() {
+    return (state.feed || []).filter(function (i) {
+      return i.status === 'pending' && Boolean(i.meeting_id);
+    });
+  }
+
+  function activeMeetingTurn() {
+    var rows = pendingMeetingTurns();
+    return rows.length ? rows[rows.length - 1] : null;
+  }
+
+  // 끼어들기 토글: 회의가 도는 동안 기본 ON. 전송하면 /send 대신 /interject로 간다.
+  function interjectOn() {
+    return Boolean(activeMeetingTurn()) && !state.interjectOff && !state.resume;
+  }
+
+  function syncInterjectUi() {
+    if (!el.interjectRow) return;
+    var turn = activeMeetingTurn();
+    var available = Boolean(turn);
+    var on = available && !state.interjectOff && !state.resume;
+    el.interjectRow.hidden = !available;
+    if (!available) return;
+
+    el.interjectChip.classList.toggle('is-active', on);
+    el.interjectChip.classList.toggle('is-off', !on);
+    el.interjectChip.setAttribute('aria-pressed', on ? 'true' : 'false');
+    el.interjectChip.title = on
+      ? '보낸 말이 회의 다음 답변에 바로 반영돼요. 새 질문은 탭해서 끄고 보내요.'
+      : '지금은 새 질문으로 보내요. 이 칩을 탭하면 회의에 끼어들어요.';
+
+    var n = Number(turn.turn_index) || 0;
+    var max = Number(turn.max_turns) || 0;
+    var where = n ? '회의 ' + n + '/' + max + ' 턴' : '진행 중인 회의';
+    if (el.interjectPreview) {
+      el.interjectPreview.classList.toggle('is-active', on);
+      if (on) el.interjectPreview.textContent = where + ' · 다음 답변에 반영';
+      else if (state.resume) el.interjectPreview.textContent = '직전 회의 이어서 켜짐 · 새 질문으로 보내요';
+      else el.interjectPreview.textContent = '새 질문으로 보내요';
+    }
+    if (on && el.roomInput) el.roomInput.placeholder = '회의에 한마디 (다음 답변에 반영)';
+    else if (el.roomInput) el.roomInput.placeholder = state.resume ? '비워 두면 직전 결론을 이어요' : '채팅방에 말 걸기';
+  }
+
+  function toggleInterject() {
+    if (!activeMeetingTurn()) {
+      syncInterjectUi();
+      el.roomSync.textContent = '진행 중인 회의가 없어요';
+      return;
+    }
+    var turningOn = state.interjectOff;
+    state.interjectOff = !turningOn;
+    if (turningOn && state.resume) setResume(false);  // 두 토글은 동시에 켜지지 않는다
+    syncInterjectUi();
+    el.roomSync.textContent = state.interjectOff
+      ? '💬 끼어들기 꺼짐 · 새 질문으로 보내요'
+      : '💬 끼어들기 켜짐 · 보낸 말이 회의 다음 답변에 반영돼요';
+  }
+
+  async function sendInterjection(turn, text) {
+    try {
+      var res = await api('/api/muse-chat/interject', {
+        method: 'POST',
+        body: { text: text, meeting_id: turn.meeting_id }
+      });
+      el.roomInput.value = '';
+      el.roomInput.style.height = 'auto';
+      await refreshRoom();
+      var n = Number((res.item || {}).turn_index) || Number(turn.turn_index) || 0;
+      var max = Number((res.item || {}).max_turns) || Number(turn.max_turns) || 0;
+      el.roomSync.textContent = '💬 회의 ' + n + '/' + max + ' 턴에 끼어들었어요 · 다음 답변에 반영돼요';
+    } catch (e) {
+      // 회의가 이미 끝났으면(404) 칩을 다시 계산해 사라지게 한다.
+      if (e.status === 404) {
+        try { await refreshRoom(); } catch (ignored) { /* 무시 */ }
+      }
+      el.roomSync.textContent = e.message || '끼어들지 못했어요';
+    }
   }
 
   /* ------------------------------------------------------------------ 회의 중지 */
@@ -786,6 +895,7 @@
       state.feed = data.items || [];
       renderRoom();
       syncResumeUi();
+      syncInterjectUi();
       el.roomSync.textContent = '마지막 동기화 ' + fmtTime(data.server_time || new Date().toISOString());
       autoAckDesk();
     } catch (e) {
@@ -796,6 +906,25 @@
   async function sendRoom() {
     var typed = el.roomInput.value.trim();
     var resume = state.resume && state.resumeCtx ? state.resumeCtx : null;
+    // 진행 중인 회의에 끼어들기가 켜져 있으면 새 질문 대신 그 회의의 다음 답변에 말을 붙인다.
+    var interjectTurn = interjectOn() ? activeMeetingTurn() : null;
+    if (interjectTurn) {
+      if (!typed) {
+        el.roomSync.textContent = '끼어들 내용을 먼저 입력해 주세요';
+        return;
+      }
+      if (state.busy) return;
+      state.busy = true;
+      var interjectButton = el.roomForm.querySelector('.send-btn');
+      interjectButton.disabled = true;
+      try {
+        await sendInterjection(interjectTurn, typed);
+      } finally {
+        state.busy = false;
+        interjectButton.disabled = false;
+      }
+      return;
+    }
     // 토글을 켠 채 입력창을 비워 두면 기본 요청으로 보낸다.
     var request = typed || (resume ? RESUME_DEFAULT : '');
     if (!request || state.busy) return;
@@ -873,6 +1002,7 @@
     el.deskForm.addEventListener('submit', function (ev) { ev.preventDefault(); sendDesk(); });
     el.roomForm.addEventListener('submit', function (ev) { ev.preventDefault(); sendRoom(); });
     if (el.resumeChip) el.resumeChip.addEventListener('click', toggleResume);
+    if (el.interjectChip) el.interjectChip.addEventListener('click', toggleInterject);
     if (el.stopMeeting) el.stopMeeting.addEventListener('click', stopMeeting);
     el.deskRefresh.addEventListener('click', function () { refreshDesk().catch(function () {}); });
 
@@ -911,6 +1041,7 @@
       state.pendingId = null;
       state.resume = false;
       state.resumeCtx = null;
+      state.interjectOff = false;
       updateStopBar();
       showLogin('');
     });

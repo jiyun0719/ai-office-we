@@ -41,6 +41,7 @@
     <nav class="tabs" role="tablist">
       <button class="tab is-active" data-tab="desk" role="tab" type="button">비서실 지시</button>
       <button class="tab" data-tab="room" role="tab" type="button">에이전트 채팅방</button>
+      <button class="tab" data-tab="collab" role="tab" type="button">협업 게시판</button>
     </nav>
 
     <main class="main">
@@ -120,6 +121,55 @@
             <button class="send-btn" type="submit">보내기</button>
           </div>
         </form>
+      </section>
+      <!-- 탭 3: 협업 게시판 -->
+      <section id="tab-collab" class="panel panel-collab" hidden>
+        <div id="collab-chips-wrap" class="collab-chips">
+          <div class="chips" id="collab-topics" role="tablist" aria-label="주제 필터"></div>
+        </div>
+
+        <div class="collab-side">
+          <div id="collab-pinbox" class="pinbox"></div>
+
+        <form id="collab-form" class="composer collab-form is-closed">
+          <button id="collab-form-toggle" class="collab-toggle" type="button">＋ 새 협업 작업</button>
+          <div id="collab-form-body" class="collab-form-body">
+            <div class="collab-form-head">
+              <span class="field-label">새 협업 작업</span>
+              <button id="collab-form-close" class="collab-close" type="button">닫기</button>
+            </div>
+            <div class="collab-topic-row">
+              <input id="collab-topic-input" class="topic-input" list="collab-topic-list" maxlength="40"
+                placeholder="주제 (예: 부산 맛집)" autocomplete="off" />
+              <datalist id="collab-topic-list"></datalist>
+              <div class="turns" id="collab-turns">
+                <button class="pill" data-turns="4" type="button">4턴</button>
+                <button class="pill is-active" data-turns="6" type="button">6턴</button>
+                <button class="pill" data-turns="10" type="button">10턴</button>
+                <button class="pill" data-turns="20" type="button">20턴</button>
+              </div>
+            </div>
+            <textarea id="collab-input" rows="2" maxlength="4000"
+              placeholder="무엇을 같이 정리할까요? 예) 부산 맛집 13곳을 영업시간·가격까지 비교해 줘"></textarea>
+            <div class="composer-foot">
+              <span id="collab-hint" class="hint">🤝 자동 회의 · 6턴 · [최종 결과]는 위에 고정</span>
+              <button class="send-btn" type="submit">작업 시작</button>
+            </div>
+            <div id="collab-status" class="status" hidden></div>
+          </div>
+        </form>
+        </div>
+
+        <div id="collab-feedbox" class="collab-feedbox">
+          <div class="collab-feed-head">
+            <span class="collab-feed-title">작업 타임라인</span>
+            <span id="collab-sync" class="sync"></span>
+            <button id="collab-refresh" class="ghost-btn" type="button">새로고침</button>
+          </div>
+          <ul id="collab-feed" class="collab-feed"></ul>
+          <p id="collab-empty" class="empty">아직 이 주제에 글이 없어요.\n아래에서 작업을 올리면 피클과 뮤즈가 번갈아 답하고,
+[최종 결과]가 나오면 위에 고정돼요.</p>
+        </div>
       </section>
     </main>
   </div>

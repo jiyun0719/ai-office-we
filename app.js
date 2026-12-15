@@ -12,6 +12,7 @@
   var PREF_KEY = 'ai-office.pref';
   var DESK_POLL_MS = 25000;
   var ROOM_POLL_MS = 28000;
+  var COLLAB_POLL_MS = 20000;
   var TIDY_KEEP = 6;
 
   var state = {
@@ -32,7 +33,17 @@
     stopping: false,
     resume: false,
     resumeCtx: null,
-    interjectOff: false
+    interjectOff: false,
+    /* 협업 게시판 */
+    collabTopic: '',
+    collabTurns: 6,
+    collabBoards: [],
+    collabItems: [],
+    collabPinned: null,
+    collabOpen: {},
+    collabBusy: false,
+    collabPinOpen: false,
+    collabFormOpen: false
   };
 
   var el = {};
@@ -49,6 +60,24 @@
     el.tabs = Array.prototype.slice.call(document.querySelectorAll('.tab'));
     el.panelDesk = $('tab-desk');
     el.panelRoom = $('tab-room');
+    el.panelCollab = $('tab-collab');
+    el.collabTopics = $('collab-topics');
+    el.collabTopicList = $('collab-topic-list');
+    el.collabTopicInput = $('collab-topic-input');
+    el.collabPinbox = $('collab-pinbox');
+    el.collabFeed = $('collab-feed');
+    el.collabEmpty = $('collab-empty');
+    el.collabSync = $('collab-sync');
+    el.collabRefresh = $('collab-refresh');
+    el.collabForm = $('collab-form');
+    el.collabFormBody = $('collab-form-body');
+    el.collabFormToggle = $('collab-form-toggle');
+    el.collabFormClose = $('collab-form-close');
+    el.collabInput = $('collab-input');
+    el.collabTurns = $('collab-turns');
+    el.collabHint = $('collab-hint');
+    el.collabStatus = $('collab-status');
+    el.phone = document.querySelector('.phone');
     el.targetChips = $('target-chips');
     el.roomTargetChips = $('room-target-chips');
     el.deskForm = $('desk-form');
@@ -146,12 +175,13 @@
       if (p.target === 'muse' || p.target === 'pickle') state.target = p.target;
       if (p.mode === 'meeting' || p.mode === 'single') state.mode = p.mode;
       if ([4, 6, 8, 10, 20].indexOf(Number(p.turns)) !== -1) state.turns = Number(p.turns);
+      if ([4, 6, 10, 20].indexOf(Number(p.collabTurns)) !== -1) state.collabTurns = Number(p.collabTurns);
     } catch (e) { /* 무시 */ }
   }
 
   function savePref() {
     try {
-      sessionStorage.setItem(PREF_KEY, JSON.stringify({ target: state.target, mode: state.mode, turns: state.turns }));
+      sessionStorage.setItem(PREF_KEY, JSON.stringify({ target: state.target, mode: state.mode, turns: state.turns, collabTurns: state.collabTurns }));
     } catch (e) { /* 무시 */ }
   }
 
@@ -296,6 +326,7 @@
     startPolling();
     refreshDesk().catch(function () { /* 아래 상태줄에서 안내 */ });
     refreshRoom().catch(function () { /* 위와 같음 */ });
+    refreshCollab().catch(function () { /* 동기화 줄에서 안내 */ });
   }
 
   function stopPolling() {
@@ -312,6 +343,10 @@
       if (document.hidden || state.tab !== 'room') return;
       refreshRoom();
     }, ROOM_POLL_MS);
+    state.timers.collab = setInterval(function () {
+      if (document.hidden || state.tab !== 'collab') return;
+      refreshCollab();
+    }, COLLAB_POLL_MS);
   }
 
   function visibleTab() { return state.tab; }
@@ -321,11 +356,16 @@
     el.tabs.forEach(function (btn) { btn.classList.toggle('is-active', btn.dataset.tab === tab); });
     el.panelDesk.hidden = tab !== 'desk';
     el.panelRoom.hidden = tab !== 'room';
+    el.panelCollab.hidden = tab !== 'collab';
+    // 협업 게시판은 PC에서 넓게(2단) 보여 준다.
+    if (el.phone) el.phone.classList.toggle('is-wide', tab === 'collab');
     if (tab === 'desk') {
       if (!silent) pollDesk();
-    } else {
+    } else if (tab === 'room') {
       if (!silent) refreshRoom();
       scrollRoomToEnd();
+    } else {
+      if (!silent) refreshCollab();
     }
   }
 
@@ -351,6 +391,7 @@
     el.turnPills.hidden = state.mode !== 'meeting';
     setActive(el.turnPills, 'turns', String(state.turns));
     el.roomTargetChips.hidden = state.mode === 'meeting';
+    setActive(el.collabTurns, 'turns', String(state.collabTurns));
     updateRoomHint();
   }
 
@@ -966,6 +1007,309 @@
     }
   }
 
+  /* ------------------------------------------------------------------ 협업 게시판 */
+  // 주제별 보드: 상단 필터 칩 → 고정된 최종 결과 → 작업 타임라인 → 새 작업 폼
+  function collabAuthorClass(key) {
+    if (key === 'pickle') return 'pickle';
+    if (key === 'jiyun') return 'jiyun';
+    return 'muse';
+  }
+
+  function tagClass(tag) {
+    if (tag === '최종 결과') return 'final';
+    if (tag === '교차검증') return 'check';
+    if (tag === '재확인') return 'recheck';
+    return 'probe';
+  }
+
+  function fmtDateTime(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    var hh = String(d.getHours()).padStart(2, '0');
+    var mm = String(d.getMinutes()).padStart(2, '0');
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + hh + ':' + mm;
+  }
+
+  // **굵게** 와 `코드` 만 살리는 인라인 서식(HTML 문자열을 쓰지 않는다).
+  function appendInline(parent, text) {
+    var parts = String(text == null ? '' : text).split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+    parts.forEach(function (part) {
+      if (!part) return;
+      if (part.slice(0, 2) === '**' && part.slice(-2) === '**' && part.length > 4) {
+        parent.appendChild(h('strong', null, part.slice(2, -2)));
+      } else if (part.charAt(0) === '`' && part.slice(-1) === '`' && part.length > 2) {
+        parent.appendChild(h('code', null, part.slice(1, -1)));
+      } else {
+        parent.appendChild(document.createTextNode(part));
+      }
+    });
+  }
+
+  // 줄바꿈·목록(-, •, 1.)을 그대로 살려 그린다.
+  // 목록은 <ul> 대신 한 줄짜리 flex 행으로 그려 폭·들여쓰기가 흔들리지 않게 한다.
+  function richInto(container, text) {
+    var lines = String(text == null ? '' : text).replace(/\r/g, '').split('\n');
+    lines.forEach(function (raw) {
+      var line = raw.replace(/\s+$/, '');
+      var trimmed = line.trim();
+      if (!trimmed) return;
+      var bullet = /^[-•*·]\s*(.*)$/.exec(trimmed);
+      var numbered = /^(\d{1,2})[.)]\s+(.*)$/.exec(trimmed);
+      if (bullet && bullet[1]) {
+        var rowB = h('div', 'md-row');
+        rowB.appendChild(h('span', 'md-bullet', '•'));
+        var bodyB = h('span', 'md-body');
+        appendInline(bodyB, bullet[1]);
+        rowB.appendChild(bodyB);
+        container.appendChild(rowB);
+        return;
+      }
+      if (numbered) {
+        var rowN = h('div', 'md-row');
+        rowN.appendChild(h('span', 'md-bullet', numbered[1] + '.'));
+        var bodyN = h('span', 'md-body');
+        appendInline(bodyN, numbered[2]);
+        rowN.appendChild(bodyN);
+        container.appendChild(rowN);
+        return;
+      }
+      var p = h('p', 'md-p');
+      appendInline(p, line);
+      container.appendChild(p);
+    });
+  }
+
+  function setCollabStatus(text, kind) {
+    if (!el.collabStatus) return;
+    if (!text) { el.collabStatus.hidden = true; el.collabStatus.textContent = ''; return; }
+    el.collabStatus.hidden = false;
+    el.collabStatus.className = 'status' + (kind ? ' is-' + kind : '');
+    el.collabStatus.textContent = text;
+  }
+
+  function renderCollabChips() {
+    if (!el.collabTopics) return;
+    el.collabTopics.innerHTML = '';
+    var all = h('button', 'chip' + (state.collabTopic ? '' : ' is-active'), '전체');
+    all.type = 'button';
+    all.dataset.topic = '';
+    all.setAttribute('role', 'tab');
+    el.collabTopics.appendChild(all);
+
+    state.collabBoards.forEach(function (board) {
+      var btn = h('button', 'chip' + (state.collabTopic === board.topic ? ' is-active' : ''), board.topic);
+      btn.type = 'button';
+      btn.dataset.topic = board.topic;
+      btn.setAttribute('role', 'tab');
+      btn.title = board.topic + ' · 글 ' + (board.count || 0) + '개' + (board.pending ? ' · 진행 중 ' + board.pending : '');
+      if (board.pending) btn.appendChild(h('span', 'chip-live'));
+      el.collabTopics.appendChild(btn);
+    });
+
+    if (el.collabTopicList) {
+      el.collabTopicList.innerHTML = '';
+      state.collabBoards.forEach(function (board) {
+        var option = document.createElement('option');
+        option.value = board.topic;
+        el.collabTopicList.appendChild(option);
+      });
+    }
+  }
+
+  // 전체 탭에서는 가장 최근에 갱신된 고정 결과를 보여 준다.
+  function currentPinned() {
+    if (state.collabPinned) return state.collabPinned;
+    if (state.collabTopic) return null;
+    var best = null;
+    state.collabBoards.forEach(function (board) {
+      if (!board.pinned) return;
+      if (!best || String(board.pinned.updated_at || '') > String(best.updated_at || '')) best = board.pinned;
+    });
+    return best;
+  }
+
+  function renderCollabPinned() {
+    if (!el.collabPinbox) return;
+    el.collabPinbox.innerHTML = '';
+    var pin = currentPinned();
+    if (!pin) { el.collabPinbox.hidden = true; return; }
+    el.collabPinbox.hidden = false;
+
+    var card = h('div', 'pinned-card');
+    var head = h('div', 'pinned-head');
+    head.appendChild(h('span', 'pinned-ico', '📌'));
+    head.appendChild(h('span', 'pinned-label', '고정된 최종 결과'));
+    if (pin.topic) head.appendChild(h('span', 'pinned-topic', pin.topic));
+    if (pin.updated_at) head.appendChild(h('span', 'pinned-when', fmtDateTime(pin.updated_at) + ' 업데이트'));
+    card.appendChild(head);
+
+    var inner = h('div', 'pinned-inner');
+    var who = h('div', 'pinned-who');
+    who.appendChild(h('span', 'author-badge ' + collabAuthorClass(pin.author_key), pin.author || '뮤즈'));
+    if (pin.collab_no) who.appendChild(h('span', 'pinned-no', '#' + pin.collab_no));
+    inner.appendChild(who);
+
+    var bodyText = String(pin.body || pin.title || '');
+    var longPin = bodyText.length > 220 || bodyText.indexOf('\n') !== -1;
+    var wrap = h('div', 'pinned-bodywrap' + (state.collabPinOpen ? ' is-open' : (longPin ? ' is-clamped' : '')));
+    var body = h('div', 'pinned-body');
+    richInto(body, bodyText);
+    wrap.appendChild(body);
+    inner.appendChild(wrap);
+
+    // 길면 접어 두고 펼칠 수 있게 한다(모바일에서 타임라인을 가리지 않게).
+    if (longPin) {
+      var more = h('button', 'pinned-more', state.collabPinOpen ? '접기' : '전체 보기');
+      more.type = 'button';
+      inner.appendChild(more);
+    }
+    card.appendChild(inner);
+    el.collabPinbox.appendChild(card);
+  }
+
+  function collabCard(row) {
+    var open = Boolean(state.collabOpen[row.id]);
+    var li = h('li', 'feed-card');
+    li.dataset.id = row.id;
+
+    var top = h('div', 'feed-top');
+    top.appendChild(h('span', 'author-badge ' + collabAuthorClass(row.author_key), row.author || '뮤즈'));
+    var meta = [];
+    var when = fmtDateTime(row.replied_at || row.created_at);
+    if (when) meta.push(when);
+    if (row.collab_no) meta.push('#' + row.collab_no);
+    if (!state.collabTopic && row.topic) meta.push(row.topic);
+    top.appendChild(h('span', 'feed-meta', meta.join(' · ')));
+    li.appendChild(top);
+
+    var tags = h('div', 'feed-tags');
+    if (row.tag) tags.appendChild(h('span', 'tag tag-' + tagClass(row.tag), row.tag));
+    (row.refs || []).forEach(function (no) {
+      tags.appendChild(h('span', 'ref', '#' + no + ' 응답'));
+    });
+    if (row.kind === 'waiting') tags.appendChild(h('span', 'tag tag-wait', '답변 대기 중'));
+    if (row.kind === 'stopped') tags.appendChild(h('span', 'tag tag-stop', '중지됨'));
+    if (tags.children.length) li.appendChild(tags);
+
+    if (row.request) li.appendChild(h('div', 'feed-request', '요청 · ' + row.request));
+
+    var bodyText = String(row.body || '');
+    var canOpen = bodyText.length > 100 || bodyText.indexOf('\n') !== -1;
+    var wrap = h('div', 'feed-bodywrap' + (open ? ' is-open' : (canOpen ? ' is-clamped' : '')));
+    var body = h('div', 'feed-text');
+    richInto(body, bodyText);
+    wrap.appendChild(body);
+    li.appendChild(wrap);
+
+    if (canOpen) {
+      var more = h('button', 'feed-more', open ? '접기' : '전체 보기');
+      more.type = 'button';
+      more.dataset.more = row.id;
+      li.appendChild(more);
+    }
+    return li;
+  }
+
+  function renderCollabFeed() {
+    if (!el.collabFeed) return;
+    var rows = state.collabItems || [];
+    el.collabFeed.innerHTML = '';
+    el.collabEmpty.hidden = rows.length > 0;
+    if (!rows.length) {
+      el.collabEmpty.textContent = state.collabTopic
+        ? '「' + state.collabTopic + '」 주제에 아직 글이 없어요.\n아래에서 작업을 올리면 피클과 뮤즈가 번갈아 답해요.'
+        : '아직 협업 게시판에 글이 없어요.\n아래에서 주제와 작업 내용을 올리면 피클과 뮤즈가 번갈아 답하고,\n[최종 결과]가 나오면 위에 고정돼요.';
+    }
+    // 최신 글이 위로 온다(서버는 번호 오름차순).
+    rows.slice().reverse().forEach(function (row) {
+      el.collabFeed.appendChild(collabCard(row));
+    });
+  }
+
+  async function refreshCollab() {
+    if (!el.collabFeed) return;
+    try {
+      var path = '/api/collab/feed?limit=60';
+      if (state.collabTopic) path += '&topic=' + encodeURIComponent(state.collabTopic);
+      var data = await api(path);
+      state.collabBoards = data.boards || [];
+      state.collabTopic = data.topic || '';
+      state.collabPinned = data.pinned || null;
+      state.collabItems = data.items || [];
+      renderCollabChips();
+      renderCollabPinned();
+      renderCollabFeed();
+      el.collabSync.textContent = '마지막 동기화 ' + fmtTime(data.server_time || new Date().toISOString());
+    } catch (e) {
+      el.collabSync.textContent = e.message || '동기화 실패';
+    }
+  }
+
+  async function sendCollab() {
+    var typedTopic = String(el.collabTopicInput.value || '').trim();
+    var topic = typedTopic || state.collabTopic;
+    var text = String(el.collabInput.value || '').trim();
+    if (!topic) {
+      setCollabStatus('주제를 먼저 정해 주세요. 예) 부산 맛집', 'error');
+      el.collabTopicInput.focus();
+      return;
+    }
+    if (topic.length > 40) {
+      setCollabStatus('주제는 40자까지 넣을 수 있어요 (' + topic.length + '자)', 'error');
+      return;
+    }
+    if (!text) {
+      setCollabStatus('무엇을 같이 정리할지 적어 주세요.', 'error');
+      el.collabInput.focus();
+      return;
+    }
+    if (state.collabBusy) return;
+    state.collabBusy = true;
+    var button = el.collabForm.querySelector('.send-btn');
+    button.disabled = true;
+    try {
+      var res = await api('/api/collab/start', {
+        method: 'POST',
+        body: { topic: topic, message: text, meeting_turns: state.collabTurns }
+      });
+      state.collabTopic = (res.board && res.board.topic) || topic;
+      el.collabTopicInput.value = state.collabTopic;
+      el.collabInput.value = '';
+      el.collabInput.style.height = 'auto';
+      var no = (res.item && res.item.collab_no) || 1;
+      setCollabStatus('#' + no + '로 올렸어요. ' + state.collabTurns + '턴 회의가 돌면 답변이 차례로 쌓여요.', null);
+      await refreshCollab();
+      refreshRoom().catch(function () { /* 무시 */ });
+    } catch (e) {
+      setCollabStatus(e.message || '올리지 못했어요.', 'error');
+    } finally {
+      state.collabBusy = false;
+      button.disabled = false;
+    }
+  }
+
+  function selectCollabTopic(topic) {
+    state.collabTopic = topic || '';
+    state.collabPinned = null;
+    state.collabOpen = {};
+    state.collabPinOpen = false;
+    if (el.collabTopicInput) el.collabTopicInput.value = state.collabTopic;
+    setCollabStatus('', null);
+    renderCollabChips();
+    refreshCollab();
+  }
+
+  function setCollabForm(open) {
+    state.collabFormOpen = Boolean(open);
+    if (!el.collabForm) return;
+    el.collabForm.classList.toggle('is-closed', !state.collabFormOpen);
+    if (state.collabFormOpen && el.collabTopicInput && !el.collabTopicInput.value) {
+      el.collabTopicInput.value = state.collabTopic || '';
+      setTimeout(function () { if (el.collabTopicInput) el.collabTopicInput.focus(); }, 80);
+    }
+  }
+
   /* ------------------------------------------------------------------ 이벤트 */
   function bind() {
     el.tabs.forEach(function (btn) {
@@ -1003,6 +1347,57 @@
       });
     }
 
+    /* 협업 게시판 */
+    if (el.collabTopics) {
+      el.collabTopics.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('[data-topic]');
+        if (!btn) return;
+        selectCollabTopic(btn.dataset.topic || '');
+      });
+    }
+    if (el.collabTurns) {
+      el.collabTurns.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('[data-turns]');
+        if (!btn) return;
+        state.collabTurns = Number(btn.dataset.turns);
+        setActive(el.collabTurns, 'turns', String(state.collabTurns));
+        if (el.collabHint) {
+          el.collabHint.textContent = '🤝 자동 회의 · ' + state.collabTurns + '턴 (뮤즈 ↔ 피클) · 답변은 [최종 결과]로 고정';
+        }
+        savePref();
+      });
+    }
+    if (el.collabFeed) {
+      el.collabFeed.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('[data-more]');
+        if (!btn) return;
+        var id = btn.dataset.more;
+        state.collabOpen[id] = !state.collabOpen[id];
+        renderCollabFeed();
+      });
+    }
+    if (el.collabPinbox) {
+      el.collabPinbox.addEventListener('click', function (ev) {
+        if (!ev.target.closest('.pinned-more')) return;
+        state.collabPinOpen = !state.collabPinOpen;
+        renderCollabPinned();
+      });
+    }
+    if (el.collabFormToggle) {
+      el.collabFormToggle.addEventListener('click', function () { setCollabForm(true); });
+    }
+    if (el.collabFormClose) {
+      el.collabFormClose.addEventListener('click', function () { setCollabForm(false); });
+    }
+    if (el.collabForm) {
+      el.collabForm.addEventListener('submit', function (ev) { ev.preventDefault(); sendCollab(); });
+    }
+    if (el.collabRefresh) {
+      el.collabRefresh.addEventListener('click', function () {
+        refreshCollab().catch(function () { /* 동기화 줄에서 안내 */ });
+      });
+    }
+
     el.deskForm.addEventListener('submit', function (ev) { ev.preventDefault(); sendDesk(); });
     el.roomForm.addEventListener('submit', function (ev) { ev.preventDefault(); sendRoom(); });
     if (el.resumeChip) el.resumeChip.addEventListener('click', toggleResume);
@@ -1010,7 +1405,8 @@
     if (el.stopMeeting) el.stopMeeting.addEventListener('click', stopMeeting);
     el.deskRefresh.addEventListener('click', function () { refreshDesk().catch(function () {}); });
 
-    [el.deskInput, el.roomInput].forEach(function (ta) {
+    [el.deskInput, el.roomInput, el.collabInput].forEach(function (ta) {
+      if (!ta) return;
       ta.addEventListener('input', function () {
         ta.style.height = 'auto';
         ta.style.height = Math.min(ta.scrollHeight, 120) + 'px';
@@ -1046,13 +1442,19 @@
       state.resume = false;
       state.resumeCtx = null;
       state.interjectOff = false;
+      state.collabBoards = [];
+      state.collabItems = [];
+      state.collabPinned = null;
+      state.collabTopic = '';
       updateStopBar();
       showLogin('');
     });
 
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) return;
-      if (state.tab === 'desk') pollDesk(); else refreshRoom();
+      if (state.tab === 'desk') pollDesk();
+      else if (state.tab === 'room') refreshRoom();
+      else refreshCollab();
     });
   }
 
@@ -1072,6 +1474,7 @@
       switchTab('desk', true);
       await refreshDesk();
       await refreshRoom();
+      await refreshCollab();
       return;
     }
 

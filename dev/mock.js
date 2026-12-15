@@ -58,6 +58,78 @@
   var sent = [];
   var interjected = [];  // /api/muse-chat/interject 로 들어온 끼어들기(qa_web.py가 검사)
 
+  /* ---------------------------------------------------------------- 협업 게시판 목 데이터 */
+  // 서버(collab.py)가 만드는 표시 행과 같은 모양으로 미리 만들어 둔다.
+  function entry(no, topic, who, reply, opts) {
+    opts = opts || {};
+    var tag = opts.tag || null;
+    var body = reply;
+    if (tag && body.indexOf('[' + tag + ']') === 0) body = body.slice(tag.length + 2).trim();
+    return {
+      id: 'it_collab_' + topic + '_' + no,
+      collab_no: no,
+      author: who === 'pickle' ? '피클' : (who === 'jiyun' ? '지윤' : '뮤즈'),
+      author_key: who,
+      kind: opts.kind || (who === 'jiyun' ? 'waiting' : 'reply'),
+      status: opts.kind === 'waiting' ? 'pending' : 'done',
+      stopped: false,
+      tag: tag,
+      tags: tag ? [tag] : [],
+      refs: opts.refs || [],
+      title: body.split('\n')[0].slice(0, 90),
+      summary: body.replace(/\s+/g, ' ').slice(0, 200),
+      body: body,
+      request: opts.request || null,
+      created_at: iso(opts.minutesAgo == null ? 60 : opts.minutesAgo),
+      replied_at: null,
+      meeting_id: 'mt_collab',
+      turn_index: no,
+      max_turns: 8,
+      topic: topic
+    };
+  }
+
+  var collabPinned = {
+    '부산 맛집': {
+      topic: '부산 맛집',
+      title: '부산 맛집 통합 목록 — 기존 최종 + 저장목록 가중치 교차검증 반영',
+      body: '부산 맛집 통합 목록 — 기존 최종 + 저장목록 가중치 교차검증 반영 (12/14)\n\n(저장목록)=사용자 저장 목록 출신 · 평점은 카카오 기준, G=구글\n\n**근거리 우선 추가 (저장목록)**\n- 톤쇼우 남포점 · ★4.2 · (131)/G4.6 · 15,000 · 매일 11:00~21:00\n- 신창토스트 · ★4.5 · (40)/G4.4 · 4,500 · 07:00~17:30 (수 휴무)\n- 배합야곳차 · ★4.2 · (88) · 12,000 · 11:30~21:30 (브레이크 15:00~17:00)',
+      author: '뮤즈',
+      author_key: 'muse',
+      item_id: 'it_collab_부산 맛집_4',
+      collab_no: 4,
+      updated_at: iso(18),
+      tag: '최종 결과',
+      source: 'final_tag'
+    }
+  };
+
+  var collabItems = [
+    entry(1, '부산 맛집', 'jiyun', '부산 맛집 13곳을 영업시간·가격까지 비교해서 정리해 줘', { minutesAgo: 240, kind: 'waiting' }),
+    entry(2, '부산 맛집', 'pickle', '[조사] 후보 15곳을 뽑았습니다. 카카오·구글 평점과 영업시간을 함께 확인했어요.', { minutesAgo: 210, refs: [1], tag: '조사' }),
+    entry(3, '부산 맛집', 'muse', '[교차검증] #68 추가 탐색 13곳 — 카카오맵·구글 평점 교차검증 (12/14 21시 기준)\n\n- 톤쇼우 남포점: 카카오 4.2 / 구글 4.6, 가격 15,000\n- 신창토스트: 카카오 4.5 / 구글 4.4, 07:00~17:30', { minutesAgo: 150, refs: [2], tag: '교차검증' }),
+    entry(4, '부산 맛집', 'muse', '[최종 결과] 부산 맛집 통합 목록 — 기존 최종 + 저장목록 가중치 교차검증 반영 (12/14)\n\n- 톤쇼우 남포점 · ★4.2 · 15,000 · 11:00~21:00\n- 신창토스트 · ★4.5 · 4,500 · 07:00~17:30\n- 배합야곳차 · ★4.2 · 12,000 · 11:30~21:30', { minutesAgo: 18, refs: [3], tag: '최종 결과' }),
+    entry(1, '최저가 탐색', 'jiyun', '무선 이어폰 최저가 3곳만 골라 줘', { minutesAgo: 320, kind: 'waiting' }),
+    entry(2, '최저가 탐색', 'pickle', '[재확인] #1 기준 재고 있는 곳만 다시 확인했어요. 쿠팡 89,000 / 네이버 92,500 / 다이소 99,000', { minutesAgo: 300, refs: [1], tag: '재확인' })
+  ];
+
+  function collabBoardsNow() {
+    var map = {};
+    collabItems.forEach(function (row) {
+      var b = map[row.topic] || (map[row.topic] = { topic: row.topic, count: 0, pending: 0, last_no: 0, updated_at: row.created_at, pinned: null, pinned_at: null });
+      b.count += 1;
+      if (row.kind === 'waiting') b.pending += 1;
+      b.last_no = Math.max(b.last_no, row.collab_no || 0);
+      if (String(row.created_at) > String(b.updated_at)) b.updated_at = row.created_at;
+    });
+    Object.keys(collabPinned).forEach(function (topic) {
+      if (!map[topic]) return;
+      map[topic].pinned = collabPinned[topic];
+      map[topic].pinned_at = collabPinned[topic].updated_at;
+    });
+    return Object.keys(map).map(function (k) { return map[k]; });
+  }
+
   window.AI_OFFICE_MOCK = {
     sent: sent,
     interjected: interjected,
@@ -121,6 +193,32 @@
           interjection: target.interjections[target.interjections.length - 1],
           count: target.interjections.length, note: '다음 차례 AI가 이 의견을 반영해 답합니다.'
         });
+      }
+      if (path.indexOf('/api/collab/feed') === 0) {
+        var query = path.split('?')[1] || '';
+        var match = /(?:^|&)topic=([^&]*)/.exec(query);
+        var wanted = match ? decodeURIComponent(match[1]) : '';
+        var rows = collabItems.filter(function (i) { return !wanted || i.topic === wanted; });
+        return Promise.resolve({
+          ok: true, topic: wanted || null, boards: collabBoardsNow(),
+          pinned: wanted ? (collabPinned[wanted] || null) : null,
+          items: rows.map(copy), count: rows.length, default_turns: 6, server_time: iso(0)
+        });
+      }
+      if (path.indexOf('/api/collab/boards') === 0) {
+        return Promise.resolve({ ok: true, boards: collabBoardsNow(), count: collabBoardsNow().length, default_turns: 6, server_time: iso(0) });
+      }
+      if (path.indexOf('/api/collab/start') === 0 && method === 'POST') {
+        var topic = String(body.topic || '').slice(0, 40);
+        var lastNo = 0;
+        collabItems.forEach(function (i) { if (i.topic === topic) lastNo = Math.max(lastNo, i.collab_no || 0); });
+        sent.push({ collab: true, topic: topic, message: String(body.message), meeting_turns: Number(body.meeting_turns || 6), at: iso(0) });
+        var row = entry(lastNo + 1, topic, 'jiyun', String(body.message), { minutesAgo: 0, kind: 'waiting' });
+        collabItems.push(row);
+        return Promise.resolve({ ok: true, item: copy(row), entry: copy(row), board: { topic: topic, last_no: lastNo + 1 } });
+      }
+      if (path.indexOf('/api/collab/ack') === 0) {
+        return Promise.resolve({ ok: true, acked: 0 });
       }
       if (path.indexOf('/api/muse-chat/ack') === 0) {
         var ids = body.ids || [];

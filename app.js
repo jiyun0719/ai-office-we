@@ -43,7 +43,10 @@
     collabOpen: {},
     collabBusy: false,
     collabPinOpen: false,
-    collabFormOpen: false
+    collabFormOpen: false,
+    /* 첨부 사진 (입력창별 최대 3장) */
+    attach: { desk: [], room: [], collab: [] },
+    attachLoading: { desk: false, room: false, collab: false }
   };
 
   var el = {};
@@ -101,6 +104,16 @@
     el.interjectPreview = $('interject-preview');
     el.tidy = $('tidy');
     el.restore = $('restore');
+    el.deskAttach = $('desk-attach');
+    el.deskFile = $('desk-file');
+    el.roomAttach = $('room-attach');
+    el.roomFile = $('room-file');
+    el.collabAttach = $('collab-attach');
+    el.collabFile = $('collab-file');
+    el.lightbox = $('lightbox');
+    el.lightboxImg = $('lightbox-img');
+    el.lightboxClose = $('lightbox-close');
+    el.lightboxName = $('lightbox-name');
   }
 
   /* ------------------------------------------------------------------ 유틸 */
@@ -164,6 +177,178 @@
     if (!m) return null;
     var body = text.split('\n').slice(1).join('\n').trim();
     return { turn: Number(m[1]), max: Number(m[2]), topic: m[3].trim(), body: body };
+  }
+
+  /* ------------------------------------------------------------------ 첨부 사진 */
+  var MAX_ATTACH = 3;
+  var IMG_MAX_SIDE = 1024;
+  var IMG_QUALITY = 0.78;
+  var IMG_MAX_BYTES = 500 * 1024;
+  var IMG_DATA_RE = /^data:image\/(png|jpe?g|webp|gif);base64,/i;
+
+  function validImageSrc(src) {
+    return typeof src === 'string' && IMG_DATA_RE.test(src);
+  }
+
+  function dataUrlBytes(dataUrl) {
+    var base64 = String(dataUrl || '').split(',')[1] || '';
+    var padding = base64.slice(-2) === '==' ? 2 : (base64.slice(-1) === '=' ? 1 : 0);
+    return Math.max(0, Math.floor(base64.length * 3 / 4) - padding);
+  }
+
+  function loadImageFile(file) {
+    return new Promise(function (resolve, reject) {
+      var url = URL.createObjectURL(file);
+      var img = new Image();
+      img.onload = function () { URL.revokeObjectURL(url); resolve(img); };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('사진을 읽지 못했어요.')); };
+      img.src = url;
+    });
+  }
+
+  // 브라우저에서 긴 변 1024px 이하·JPEG 0.78로 줄이고, 500KB를 넘으면 품질·크기를 더 낮춘다.
+  async function compressImage(file) {
+    var type = String(file.type || '');
+    if (/svg/i.test(type)) throw new Error('SVG는 붙일 수 없어요. 사진(png·jpg)으로 붙여 주세요.');
+    if (type && !/^image\//.test(type)) throw new Error('이미지 파일만 붙일 수 있어요.');
+    var img = await loadImageFile(file);
+    var w = img.naturalWidth || img.width;
+    var h = img.naturalHeight || img.height;
+    if (!w || !h) throw new Error('사진 크기를 읽지 못했어요.');
+    var scale = Math.min(1, IMG_MAX_SIDE / Math.max(w, h));
+    var cw = Math.max(1, Math.round(w * scale));
+    var ch = Math.max(1, Math.round(h * scale));
+
+    function draw(width, height) {
+      var canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      var ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+      return canvas;
+    }
+
+    var canvas = draw(cw, ch);
+    var quality = IMG_QUALITY;
+    var dataUrl = canvas.toDataURL('image/jpeg', quality);
+    while (dataUrlBytes(dataUrl) > IMG_MAX_BYTES && quality > 0.42) {
+      quality = Math.round((quality - 0.08) * 100) / 100;
+      dataUrl = canvas.toDataURL('image/jpeg', quality);
+    }
+    while (dataUrlBytes(dataUrl) > IMG_MAX_BYTES && Math.max(cw, ch) > 320) {
+      cw = Math.max(1, Math.round(cw * 0.8));
+      ch = Math.max(1, Math.round(ch * 0.8));
+      canvas = draw(cw, ch);
+      dataUrl = canvas.toDataURL('image/jpeg', quality);
+    }
+    if (dataUrlBytes(dataUrl) > IMG_MAX_BYTES) throw new Error('사진을 500KB 아래로 줄이지 못했어요.');
+    var base = String(file.name || 'photo').replace(/\.[^.]+$/, '').replace(/[\x00-\x1f\x7f]/g, '').trim() || 'photo';
+    if (base.length > 60) base = base.slice(0, 60);
+    return { name: base + '.jpg', data_url: dataUrl };
+  }
+
+  function attachStatus(scope, text, kind) {
+    if (scope === 'desk') setDeskStatus(text, kind || null);
+    else if (scope === 'collab') setCollabStatus(text, kind || null);
+    else if (text) el.roomSync.textContent = text;
+  }
+
+  function renderAttach(scope) {
+    var box = el[scope + 'Attach'];
+    if (!box) return;
+    var list = state.attach[scope] || [];
+    box.innerHTML = '';
+    box.hidden = !list.length && !state.attachLoading[scope];
+    list.forEach(function (img, idx) {
+      var chip = h('div', 'attach-chip');
+      var im = document.createElement('img');
+      im.src = img.data_url;
+      im.alt = img.name || ('사진 ' + (idx + 1));
+      chip.appendChild(im);
+      var rm = h('button', 'attach-remove', '✕');
+      rm.type = 'button';
+      rm.dataset.removeAttach = String(idx);
+      rm.setAttribute('aria-label', '첨부 사진 삭제: ' + im.alt);
+      chip.appendChild(rm);
+      box.appendChild(chip);
+    });
+    if (state.attachLoading[scope]) box.appendChild(h('div', 'attach-chip is-loading'));
+  }
+
+  async function addFiles(scope, fileList) {
+    var files = Array.prototype.slice.call(fileList || []);
+    if (!files.length) return;
+    var list = state.attach[scope];
+    var room = MAX_ATTACH - list.length;
+    if (room <= 0) {
+      attachStatus(scope, '사진은 최대 ' + MAX_ATTACH + '장까지 붙일 수 있어요.', 'error');
+      return;
+    }
+    if (files.length > room) {
+      files = files.slice(0, room);
+      attachStatus(scope, '사진은 최대 ' + MAX_ATTACH + '장까지라 ' + files.length + '장만 붙였어요.', 'error');
+    }
+    state.attachLoading[scope] = true;
+    renderAttach(scope);
+    for (var i = 0; i < files.length; i++) {
+      try {
+        var out = await compressImage(files[i]);
+        state.attach[scope].push(out);
+      } catch (e) {
+        attachStatus(scope, e.message || '사진을 붙이지 못했어요.', 'error');
+      }
+    }
+    state.attachLoading[scope] = false;
+    renderAttach(scope);
+  }
+
+  function takeImages(scope) {
+    return (state.attach[scope] || []).map(function (img) {
+      return { name: img.name, data_url: img.data_url };
+    });
+  }
+
+  function clearAttach(scope) {
+    state.attach[scope] = [];
+    renderAttach(scope);
+  }
+
+  function imagesRow(images, extraClass) {
+    var rows = (images || []).filter(function (img) { return img && validImageSrc(img.data_url); });
+    if (!rows.length) return null;
+    var row = h('div', 'img-row' + (extraClass ? ' ' + extraClass : ''));
+    rows.forEach(function (img) {
+      var name = String(img.name || '사진');
+      var btn = h('button', 'img-thumb');
+      btn.type = 'button';
+      btn.title = name + ' · 크게 보기';
+      var im = document.createElement('img');
+      im.src = img.data_url;
+      im.alt = name;
+      im.loading = 'lazy';
+      btn.appendChild(im);
+      btn.addEventListener('click', function () { openLightbox(img.data_url, name); });
+      row.appendChild(btn);
+    });
+    return row;
+  }
+
+  function openLightbox(src, name) {
+    if (!el.lightbox || !validImageSrc(src)) return;
+    el.lightboxImg.src = src;
+    el.lightboxImg.alt = name || '사진';
+    el.lightboxName.textContent = name || '';
+    el.lightbox.hidden = false;
+    document.body.classList.add('lightbox-open');
+  }
+
+  function closeLightbox() {
+    if (!el.lightbox || el.lightbox.hidden) return;
+    el.lightbox.hidden = true;
+    el.lightboxImg.removeAttribute('src');
+    document.body.classList.remove('lightbox-open');
   }
 
   /* ------------------------------------------------------------------ 세션 */
@@ -427,13 +612,18 @@
 
       var msg = item.meeting_id ? (parseHeader(item.message) || {}).body || item.message : item.message;
       li.appendChild(h('div', 'desk-item-msg', stripResumeContext(msg)));
+      var reqImgs = imagesRow(item.images);
+      if (reqImgs) li.appendChild(reqImgs);
 
       if (item.stopped) {
         var stopRow = h('div');
         stopRow.appendChild(h('span', 'badge-stop', '🛑 사용자가 중지함'));
         li.appendChild(stopRow);
       } else if (item.reply) {
-        li.appendChild(h('div', 'desk-item-reply', item.reply));
+        var replyBox = h('div', 'desk-item-reply', item.reply);
+        var replyImgs = imagesRow(item.reply_images);
+        if (replyImgs) replyBox.appendChild(replyImgs);
+        li.appendChild(replyBox);
       } else if (item.status === 'pending') {
         var wait = h('div');
         wait.appendChild(h('span', 'badge-wait', '답변 대기 중'));
@@ -509,16 +699,28 @@
 
   async function sendDesk() {
     var text = el.deskInput.value.trim();
-    if (!text || state.busy) return;
+    var images = takeImages('desk');
+    if (state.attachLoading.desk) {
+      setDeskStatus('사진을 줄이는 중이에요. 잠시 뒤 다시 보내 주세요.', 'wait');
+      return;
+    }
+    if (!text) {
+      if (images.length) setDeskStatus('사진과 함께 보낼 내용을 적어 주세요.', 'error');
+      return;
+    }
+    if (state.busy) return;
     state.busy = true;
     var button = el.deskForm.querySelector('.send-btn');
     button.disabled = true;
     try {
+      var payload = { message: text, source: sourceForTarget(state.target), meeting_turns: 1 };
+      if (images.length) payload.images = images;
       var res = await api('/api/muse-chat/send', {
         method: 'POST',
-        body: { message: text, source: sourceForTarget(state.target), meeting_turns: 1 }
+        body: payload
       });
       el.deskInput.value = '';
+      clearAttach('desk');
       state.pendingId = res.item.id;
       state.desk = [res.item].concat(state.desk).slice(0, 8);
       renderDesk();
@@ -543,7 +745,10 @@
       topic.appendChild(h('b', null, header.topic));
       wrap.appendChild(topic);
     }
-    wrap.appendChild(h('div', 'bubble mine', text));
+    var bubble = h('div', 'bubble mine', text);
+    var reqImgs = imagesRow(item.images);
+    if (reqImgs) bubble.appendChild(reqImgs);
+    wrap.appendChild(bubble);
     return wrap;
   }
 
@@ -559,7 +764,10 @@
     var sp = speaker(item.source);
     var wrap = h('div', 'msg-row theirs');
     wrap.appendChild(h('div', 'msg-name', sp.name));
-    wrap.appendChild(h('div', 'bubble ' + sp.cls, item.reply || ''));
+    var bubble = h('div', 'bubble ' + sp.cls, item.reply || '');
+    var replyImgs = imagesRow(item.reply_images);
+    if (replyImgs) bubble.appendChild(replyImgs);
+    wrap.appendChild(bubble);
     return wrap;
   }
 
@@ -608,7 +816,10 @@
           var text = String((row && row.text) || '').trim();
           if (!text) return;
           var wrap = h('div', 'msg-row mine');
-          wrap.appendChild(h('div', 'bubble interject', '💬 중간 개입: ' + text));
+          var bubble = h('div', 'bubble interject', '💬 중간 개입: ' + text);
+          var rowImgs = imagesRow(row && row.images);
+          if (rowImgs) bubble.appendChild(rowImgs);
+          wrap.appendChild(bubble);
           group.push(wrap);
         });
       }
@@ -860,14 +1071,17 @@
       : '💬 끼어들기 켜짐 · 보낸 말이 회의 다음 답변에 반영돼요';
   }
 
-  async function sendInterjection(turn, text) {
+  async function sendInterjection(turn, text, images) {
     try {
+      var payload = { text: text, meeting_id: turn.meeting_id };
+      if (images && images.length) payload.images = images;
       var res = await api('/api/muse-chat/interject', {
         method: 'POST',
-        body: { text: text, meeting_id: turn.meeting_id }
+        body: payload
       });
       el.roomInput.value = '';
       el.roomInput.style.height = 'auto';
+      clearAttach('room');
       await refreshRoom();
       var n = Number((res.item || {}).turn_index) || Number(turn.turn_index) || 0;
       var max = Number((res.item || {}).max_turns) || Number(turn.max_turns) || 0;
@@ -946,12 +1160,19 @@
 
   async function sendRoom() {
     var typed = el.roomInput.value.trim();
+    var images = takeImages('room');
+    if (state.attachLoading.room) {
+      el.roomSync.textContent = '사진을 줄이는 중이에요. 잠시 뒤 다시 보내 주세요';
+      return;
+    }
     var resume = state.resume && state.resumeCtx ? state.resumeCtx : null;
     // 진행 중인 회의에 끼어들기가 켜져 있으면 새 질문 대신 그 회의의 다음 답변에 말을 붙인다.
     var interjectTurn = interjectOn() ? activeMeetingTurn() : null;
     if (interjectTurn) {
       if (!typed) {
-        el.roomSync.textContent = '끼어들 내용을 먼저 입력해 주세요';
+        el.roomSync.textContent = images.length
+          ? '끼어들 내용을 한 줄 적어 주세요 (사진만으로는 끼어들 수 없어요)'
+          : '끼어들 내용을 먼저 입력해 주세요';
         return;
       }
       if (typed.length > 1000) {
@@ -963,7 +1184,7 @@
       var interjectButton = el.roomForm.querySelector('.send-btn');
       interjectButton.disabled = true;
       try {
-        await sendInterjection(interjectTurn, typed);
+        await sendInterjection(interjectTurn, typed, images);
       } finally {
         state.busy = false;
         interjectButton.disabled = false;
@@ -972,12 +1193,17 @@
     }
     // 토글을 켠 채 입력창을 비워 두면 기본 요청으로 보낸다.
     var request = typed || (resume ? RESUME_DEFAULT : '');
-    if (!request || state.busy) return;
+    if (!request) {
+      if (images.length) el.roomSync.textContent = '사진과 함께 보낼 내용을 적어 주세요';
+      return;
+    }
+    if (state.busy) return;
     state.busy = true;
     var button = el.roomForm.querySelector('.send-btn');
     button.disabled = true;
     try {
       var payload = { message: resume ? buildResumeMessage(resume, request) : request };
+      if (images.length) payload.images = images;
       if (resume) payload.topic = shortTopic(request);
       if (state.mode === 'meeting') {
         payload.meeting_turns = state.turns;
@@ -988,6 +1214,7 @@
       var res = await api('/api/muse-chat/send', { method: 'POST', body: payload });
       el.roomInput.value = '';
       el.roomInput.style.height = 'auto';
+      clearAttach('room');
       state.sentLocal[res.item.id] = true;
       state.feed = state.feed.concat([res.item]);
       // 다음 질문에 옛 맥락이 붙지 않도록 보낸 뒤에는 토글을 자동으로 끈다.
@@ -1157,6 +1384,8 @@
     richInto(body, bodyText);
     wrap.appendChild(body);
     inner.appendChild(wrap);
+    var pinImgs = imagesRow(pin.images);
+    if (pinImgs) inner.appendChild(pinImgs);
 
     // 길면 접어 두고 펼칠 수 있게 한다(모바일에서 타임라인을 가리지 않게).
     if (longPin) {
@@ -1193,6 +1422,11 @@
     if (tags.children.length) li.appendChild(tags);
 
     if (row.request) li.appendChild(h('div', 'feed-request', '요청 · ' + row.request));
+    // 완료된 요청 카드에서는 요청 사진을 요청 줄 아래에다.
+    if (row.request) {
+      var reqImgs = imagesRow(row.images);
+      if (reqImgs) li.appendChild(reqImgs);
+    }
 
     var bodyText = String(row.body || '');
     var canOpen = bodyText.length > 100 || bodyText.indexOf('\n') !== -1;
@@ -1201,6 +1435,13 @@
     richInto(body, bodyText);
     wrap.appendChild(body);
     li.appendChild(wrap);
+
+    if (!row.request) {
+      var waitImgs = imagesRow(row.images);
+      if (waitImgs) li.appendChild(waitImgs);
+    }
+    var replyImgs = imagesRow(row.reply_images);
+    if (replyImgs) li.appendChild(replyImgs);
 
     if (canOpen) {
       var more = h('button', 'feed-more', open ? '접기' : '전체 보기');
@@ -1250,6 +1491,11 @@
     var typedTopic = String(el.collabTopicInput.value || '').trim();
     var topic = typedTopic || state.collabTopic;
     var text = String(el.collabInput.value || '').trim();
+    var images = takeImages('collab');
+    if (state.attachLoading.collab) {
+      setCollabStatus('사진을 줄이는 중이에요. 잠시 뒤 다시 올려 주세요.', 'wait');
+      return;
+    }
     if (!topic) {
       setCollabStatus('주제를 먼저 정해 주세요. 예) 부산 맛집', 'error');
       el.collabTopicInput.focus();
@@ -1260,7 +1506,7 @@
       return;
     }
     if (!text) {
-      setCollabStatus('무엇을 같이 정리할지 적어 주세요.', 'error');
+      setCollabStatus(images.length ? '사진과 함께 정리할 내용을 적어 주세요.' : '무엇을 같이 정리할지 적어 주세요.', 'error');
       el.collabInput.focus();
       return;
     }
@@ -1269,14 +1515,17 @@
     var button = el.collabForm.querySelector('.send-btn');
     button.disabled = true;
     try {
+      var payload = { topic: topic, message: text, meeting_turns: state.collabTurns };
+      if (images.length) payload.images = images;
       var res = await api('/api/collab/start', {
         method: 'POST',
-        body: { topic: topic, message: text, meeting_turns: state.collabTurns }
+        body: payload
       });
       state.collabTopic = (res.board && res.board.topic) || topic;
       el.collabTopicInput.value = state.collabTopic;
       el.collabInput.value = '';
       el.collabInput.style.height = 'auto';
+      clearAttach('collab');
       var no = (res.item && res.item.collab_no) || 1;
       setCollabStatus('#' + no + '로 올렸어요. ' + state.collabTurns + '턴 회의가 돌면 답변이 차례로 쌓여요.', null);
       await refreshCollab();
@@ -1413,6 +1662,34 @@
       });
     });
 
+    // 사진 첨부: 파일 선택 → 압축 → 미리보기 칩, 칩의 ✕로 삭제
+    ['desk', 'room', 'collab'].forEach(function (scope) {
+      var box = el[scope + 'Attach'];
+      if (box) box.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('[data-remove-attach]');
+        if (!btn) return;
+        var idx = Number(btn.dataset.removeAttach);
+        state.attach[scope].splice(idx, 1);
+        renderAttach(scope);
+      });
+      var input = el[scope + 'File'];
+      if (input) input.addEventListener('change', function () {
+        var files = Array.prototype.slice.call(input.files || []);
+        input.value = '';
+        addFiles(scope, files);
+      });
+    });
+
+    if (el.lightbox) {
+      el.lightbox.addEventListener('click', function (ev) {
+        if (ev.target === el.lightbox || ev.target.closest('#lightbox-close')) closeLightbox();
+      });
+      if (el.lightboxClose) el.lightboxClose.addEventListener('click', function (ev) { ev.stopPropagation(); closeLightbox(); });
+    }
+    document.addEventListener('keydown', function (ev) {
+      if (ev.key === 'Escape') closeLightbox();
+    });
+
     el.tidy.addEventListener('click', function () {
       var groups = buildRoomNodes();
       if (groups.length <= TIDY_KEEP) {
@@ -1446,6 +1723,12 @@
       state.collabItems = [];
       state.collabPinned = null;
       state.collabTopic = '';
+      ['desk', 'room', 'collab'].forEach(function (scope) {
+        state.attach[scope] = [];
+        state.attachLoading[scope] = false;
+        renderAttach(scope);
+      });
+      closeLightbox();
       updateStopBar();
       showLogin('');
     });

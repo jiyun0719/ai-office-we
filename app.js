@@ -688,7 +688,11 @@
         li.appendChild(replyBox);
       }
       el.deskList.appendChild(li);
+      // 화면에 보이는 지시·답변은 '안 읽음'으로 세지 않는다(채팅방 배지 중복 알림 방지).
+      markSeen(item);
+      if (state.unread[item.id]) delete state.unread[item.id];
     });
+    updateUnreadUi();
   }
 
   function mergeItems(list, incoming) {
@@ -1413,6 +1417,15 @@
 
   function unreadCount() { return Object.keys(state.unread || {}).length; }
 
+  function pruneUnread() {
+    if (!unreadCount()) return;
+    var live = {};
+    (state.feed || []).forEach(function (it) { live[it.id] = true; });
+    var kept = {};
+    Object.keys(state.unread).forEach(function (id) { if (live[id]) kept[id] = true; });
+    state.unread = kept;
+  }
+
   function markUnread(ids) {
     if (!ids || !ids.length) return;
     if (state.tab === 'room' && nearBottom()) return;   // 보고 있으면 바로 반영
@@ -1728,6 +1741,7 @@
       state.feed = items;
       state.feedSince = shiftIso(data.server_time || new Date().toISOString(), -2000);
       noteIncoming(items);            // 처음 받은 피드는 '안 읽음'으로 세지 않는다
+      pruneUnread();
       await loadBoards();
       renderRoom();
       syncResumeUi();
@@ -1754,6 +1768,7 @@
       merged.sort(function (a, b) { return String(a.created_at || '').localeCompare(String(b.created_at || '')); });
       state.feed = merged.slice(-100);
       var changedIds = noteIncoming(incoming);
+      pruneUnread();
       if (!changedIds.length) return;
       markUnread(changedIds);
       await loadBoards();

@@ -950,19 +950,18 @@
     if (t.kind === 'meeting') {
       var max = Number(last.max_turns) || Number((t.items[0] || {}).max_turns) || 0;
       var pendingItem = t.items.filter(function (i) { return i.status === 'pending'; })[0];
-      var parts = [max + '턴 회의'];
+      var text;
       if (pendingItem) {
-        parts.push((Number(pendingItem.turn_index) || 0) + '/' + max + '턴 · ' + speaker(pendingItem.source).name + ' 답변 대기');
+        text = (Number(pendingItem.turn_index) || 0) + '/' + max + '턴 · ' + speaker(pendingItem.source).name + ' 답변 대기';
       } else if (t.status === 'stopped') {
-        parts.push('중지됨');
+        text = (Number(last.turn_index) || 0) + '/' + max + '턴에서 중지';
       } else {
-        parts.push('마지막 ' + (Number(last.turn_index) || 0) + '/' + max + '턴');
+        text = max + '턴 회의';
       }
-      if (when) parts.push(when);
-      return parts.join(' · ');
+      return [text, when].filter(Boolean).join(' · ');
     }
     if (t.kind === 'board' || t.kind === 'game') return [t.items.length + '건', when].filter(Boolean).join(' · ');
-    return ['1회 질문', when].filter(Boolean).join(' · ');
+    return when;
   }
 
   function buildThreads(items) {

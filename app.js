@@ -25,6 +25,8 @@
     user: null,
     tab: 'desk',
     target: 'pickle',
+    includeOpenai: false,
+    openaiReady: false,
     mode: 'single',
     turns: 4,
     feed: [],
@@ -176,6 +178,7 @@
   }
 
   function speaker(source) {
+    if (source === 'openai') return { name: 'OpenAI', cls: 'openai' };
     if (source === 'pickle') return { name: '피클AI', cls: 'pickle' };
     return { name: '메타 뮤즈', cls: 'muse' };
   }
@@ -384,7 +387,7 @@
       var raw = sessionStorage.getItem(PREF_KEY);
       if (raw) {
         var p = JSON.parse(raw);
-        if (p.target === 'muse' || p.target === 'pickle') state.target = p.target;
+        if (['muse', 'pickle', 'openai'].indexOf(p.target) !== -1) state.target = p.target;
         if (p.mode === 'meeting' || p.mode === 'single') state.mode = p.mode;
         if ([4, 6, 8, 10, 20].indexOf(Number(p.turns)) !== -1) state.turns = Number(p.turns);
         if ([4, 6, 10, 20].indexOf(Number(p.collabTurns)) !== -1) state.collabTurns = Number(p.collabTurns);
@@ -540,7 +543,45 @@
   }
 
   /* ------------------------------------------------------------------ 앱 진입 */
+  async function refreshAgentStatus() {
+    try {
+      var info = await api('/api/agents');
+      state.openaiReady = !!(info.openai && info.openai.enabled);
+    } catch (e) { state.openaiReady = false; }
+    document.querySelectorAll('[data-target="openai"], [data-openai-meeting]').forEach(function (node) {
+      node.disabled = !state.openaiReady;
+      if (!state.openaiReady && node.type === 'checkbox') node.checked = false;
+    });
+    if (!state.openaiReady) {
+      state.includeOpenai = false;
+      if (state.target === 'openai') state.target = 'pickle';
+    }
+    var status = $('openai-status');
+    if (status) status.textContent = state.openaiReady
+      ? 'OpenAI 연결됨 · 이 채팅과 별도의 AI 참여자예요. API 사용료가 발생해요.'
+      : 'OpenAI 연결 준비 중 · 서버 설정 후 사용할 수 있어요.';
+    applyPrefToUi();
+  }
+
+  function openaiWaiting(item) {
+    var box = h('div', 'waiting', item.openai_error || (item.openai_state === 'running' ? 'OpenAI가 답변을 작성하고 있어요…' : '답변을 기다리는 중…'));
+    if (item.source === 'openai' && item.openai_state === 'error' && Number(item.openai_attempts || 0) < 3) {
+      var retry = h('button', 'ghost-btn', 'OpenAI 재시도');
+      retry.type = 'button';
+      retry.addEventListener('click', async function () {
+        retry.disabled = true;
+        try {
+          await api('/api/openai/retry', {method:'POST', body:{ids:[item.id]}});
+          await refreshDesk(); await refreshRoom(); await refreshCollab();
+        } catch (e) { box.textContent = e.message; }
+      });
+      box.appendChild(retry);
+    }
+    return box;
+  }
+
   async function enterApp() {
+    refreshAgentStatus();
     el.login.hidden = true;
     el.app.hidden = false;
     el.who.textContent = (state.user && (state.user.name || state.user.email)) || '';
@@ -626,14 +667,14 @@
 
   function updateRoomHint() {
     if (state.mode === 'meeting') {
-      el.roomHint.textContent = '🤝 자동 회의 · ' + state.turns + '턴 (뮤즈 ↔ 피클)';
+      el.roomHint.textContent = '🤝 자동 회의 · ' + state.turns + '턴 ' + (state.includeOpenai ? '(뮤즈 → 피클 → OpenAI)' : '(뮤즈 ↔ 피클)');
     } else {
-      el.roomHint.textContent = '💬 1회 질문 · ' + (state.target === 'pickle' ? '피클AI' : '메타 뮤즈');
+      el.roomHint.textContent = '💬 1회 질문 · ' + speaker(sourceForTarget(state.target)).name;
     }
   }
 
   /* ------------------------------------------------------------------ 비서실 지시 */
-  function sourceForTarget(target) { return target === 'pickle' ? 'pickle' : 'web'; }
+  function sourceForTarget(target) { return target === 'openai' ? 'openai' : target === 'pickle' ? 'pickle' : 'web'; }
 
   function setDeskStatus(text, kind) {
     if (!text) { el.deskStatus.hidden = true; el.deskStatus.textContent = ''; return; }
@@ -687,6 +728,7 @@
         if (replyImgs) replyBox.appendChild(replyImgs);
         li.appendChild(replyBox);
       }
+      if (item.source === 'openai' && item.status === 'pending') li.appendChild(openaiWaiting(item));
       el.deskList.appendChild(li);
       // 화면에 보이는 지시·답변은 '안 읽음'으로 세지 않는다(채팅방 배지 중복 알림 방지).
       markSeen(item);
@@ -1081,12 +1123,12 @@
       nodes.push(relayBadge(item));
       pushInterjections();
       if (item.reply) nodes.push(theirsBubble(item));
-      else if (item.status === 'pending') nodes.push(h('div', 'waiting', '답변을 기다리는 중…'));
+      else if (item.status === 'pending') nodes.push(openaiWaiting(item));
     } else {
       nodes.push(mineBubble(item));
       pushInterjections();
       if (item.reply) nodes.push(theirsBubble(item));
-      else if (item.status === 'pending') nodes.push(h('div', 'waiting', '답변을 기다리는 중…'));
+      else if (item.status === 'pending') nodes.push(openaiWaiting(item));
     }
     return nodes;
   }
@@ -1396,7 +1438,7 @@
   /* ------------------------------------------------------------------ 안 읽은 글 · 증분 폴링 */
   function itemSig(item) {
     return [item.status, item.replied_at || '', item.stopped ? 1 : 0, item.resolved ? 1 : 0,
-      String(item.reply || '').length, (item.interjections || []).length].join('|');
+      item.openai_state || '', item.openai_error || '', String(item.reply || '').length, (item.interjections || []).length].join('|');
   }
 
   function markSeen(item) {
@@ -1832,6 +1874,7 @@
       if (resume) payload.topic = shortTopic(request);
       if (state.mode === 'meeting') {
         payload.meeting_turns = state.turns;
+        payload.include_openai = state.includeOpenai && state.openaiReady;
       } else {
         payload.meeting_turns = 1;
         payload.source = sourceForTarget(state.target);
@@ -1907,6 +1950,7 @@
   /* ------------------------------------------------------------------ 협업 게시판 */
   // 주제별 보드: 상단 필터 칩 → 고정된 최종 결과 → 작업 타임라인 → 새 작업 폼
   function collabAuthorClass(key) {
+    if (key === 'openai') return 'openai';
     if (key === 'pickle') return 'pickle';
     if (key === 'jiyun') return 'jiyun';
     return 'muse';
@@ -2087,6 +2131,10 @@
     (row.refs || []).forEach(function (no) {
       tags.appendChild(h('span', 'ref', '#' + no + ' 응답'));
     });
+    if (row.kind === 'waiting' && row.author_key === 'openai') {
+      var rawItem = state.feed.find(function (i) { return i.id === row.item_id || i.id === row.id; });
+      if (rawItem) li.appendChild(openaiWaiting(rawItem));
+    }
     if (row.kind === 'waiting') tags.appendChild(h('span', 'tag tag-wait', '답변 대기 중'));
     if (row.kind === 'stopped') tags.appendChild(h('span', 'tag tag-stop', '중지됨'));
     if (tags.children.length) li.appendChild(tags);
@@ -2185,7 +2233,7 @@
     var button = el.collabForm.querySelector('.send-btn');
     button.disabled = true;
     try {
-      var payload = { topic: topic, message: text, meeting_turns: state.collabTurns };
+      var payload = { topic: topic, message: text, meeting_turns: state.collabTurns, include_openai: state.includeOpenai && state.openaiReady };
       if (images.length) payload.images = images;
       var res = await api('/api/collab/start', {
         method: 'POST',
@@ -2506,6 +2554,13 @@
   async function boot() {
     cacheEls();
     bind();
+    document.querySelectorAll('[data-openai-meeting]').forEach(function (checkbox) {
+      checkbox.addEventListener('change', function () {
+        state.includeOpenai = checkbox.checked && state.openaiReady;
+        document.querySelectorAll('[data-openai-meeting]').forEach(function (node) { node.checked = state.includeOpenai; });
+        updateRoomHint();
+      });
+    });
     loadPref();
 
     if (window.AI_OFFICE_MOCK) {
@@ -2513,6 +2568,7 @@
       el.app.hidden = false;
       state.user = { name: '김지윤', email: 'jiyun07199@gmail.com' };
       state.token = 'mock';
+      refreshAgentStatus();
       el.who.textContent = state.user.name;
       applyPrefToUi();
       switchTab('desk', true);

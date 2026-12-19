@@ -715,7 +715,7 @@
         setDeskStatus('답변이 도착했어요.', null);
         state.pendingId = null;
       } else if (found) {
-        setDeskStatus('답변을 기다리는 중이에요. 25초마다 확인해요.', 'wait');
+        setDeskStatus('답변을 기다리는 중이에요. 12초마다 확인해요.', 'wait');
       }
     }
   }
@@ -783,7 +783,7 @@
       state.desk = [res.item].concat(state.desk).slice(0, 8);
       markSeen(res.item);
       renderDesk();
-      setDeskStatus('지시를 보냈어요. 답변을 기다리는 중이에요. 25초마다 확인해요.', 'wait');
+      setDeskStatus('지시를 보냈어요. 답변을 기다리는 중이에요. 12초마다 확인해요.', 'wait');
       refreshRoom().catch(function () { /* 무시 */ });
     } catch (e) {
       setDeskStatus(e.message || '보내지 못했어요.', 'error');

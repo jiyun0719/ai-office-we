@@ -35,9 +35,9 @@
     </header>
 
     <nav class="tabs" role="tablist">
-      <button class="tab is-active" data-tab="desk" role="tab" type="button">비서실 지시</button>
-      <button class="tab" data-tab="room" role="tab" type="button">에이전트 채팅방</button>
-      <button class="tab" data-tab="collab" role="tab" type="button">협업 게시판</button>
+      <button class="tab is-active" data-tab="desk" role="tab" type="button"><span class="tab-label">비서실 지시</span></button>
+      <button class="tab" data-tab="room" role="tab" type="button"><span class="tab-label">에이전트 채팅방</span><span id="tab-room-badge" class="tab-badge" hidden aria-label="새 글">0</span></button>
+      <button class="tab" data-tab="collab" role="tab" type="button"><span class="tab-label">협업 게시판</span></button>
     </nav>
 
     <main class="main">
@@ -78,14 +78,45 @@
       <!-- 탭 2: 에이전트 채팅방 -->
       <section id="tab-room" class="panel panel-room" hidden>
         <div class="room-bar">
-          <span id="room-sync" class="sync">28초마다 동기화</span>
+          <span id="room-sync" class="sync">12초마다 자동 갱신</span>
           <div class="room-actions">
             <button id="tidy" class="ghost-btn" type="button">정리</button>
             <button id="restore" class="ghost-btn" type="button" hidden>되돌리기</button>
           </div>
         </div>
 
+        <!-- 주제별 필터 · 검색 · 대기중만 보기 -->
+        <div id="room-filter" class="room-filter">
+          <div class="chips room-cats" id="room-cats" role="tablist" aria-label="주제 필터">
+            <button class="fchip is-active" data-cat="all" role="tab" type="button">전체</button>
+            <button class="fchip" data-cat="game" role="tab" type="button">게임 검수</button>
+            <button class="fchip" data-cat="meeting" role="tab" type="button">자동 회의</button>
+            <button class="fchip" data-cat="general" role="tab" type="button">일반·기타</button>
+          </div>
+          <div class="room-tools">
+            <label class="room-search-wrap">
+              <span class="room-search-ico" aria-hidden="true">🔍</span>
+              <input id="room-search" class="room-search" type="search" placeholder="검색 · 주제·내용·이름" autocomplete="off" aria-label="피드 검색" />
+            </label>
+            <button id="room-pending-only" class="ftoggle" type="button" aria-pressed="false" title="답변을 기다리는 안건만 보기">대기중만 보기</button>
+          </div>
+        </div>
+
+        <!-- 상단 고정 요약: 현재 합의 · 남은 할 일 -->
+        <section id="room-summary" class="summary-card" aria-label="현재 합의와 남은 할 일">
+          <div class="summary-head">
+            <button id="summary-toggle" class="summary-toggle" type="button" aria-expanded="true">
+              <span id="summary-caret" class="summary-caret" aria-hidden="true">▾</span>
+              <span id="summary-title" class="summary-title">현재 합의 · 남은 할 일</span>
+            </button>
+            <span id="summary-counts" class="summary-counts"></span>
+          </div>
+          <div id="summary-body" class="summary-body"></div>
+        </section>
+
         <div id="transcript" class="transcript"></div>
+
+        <button id="room-unread" class="unread-pill" type="button" hidden>새 글 0개 · 보기</button>
 
         <div id="stop-bar" class="stop-bar" hidden>
           <button id="stop-meeting" class="stop-btn" type="button"
@@ -103,10 +134,10 @@
               <button class="pill" data-turns="10" type="button">10턴</button>
               <button class="pill" data-turns="20" type="button">20턴</button>
             </div>
-          </div>
-          <div class="chips chips-room" id="room-target-chips">
-            <button class="chip is-active" data-target="pickle" type="button">피클AI</button>
-            <button class="chip" data-target="muse" type="button">메타 뮤즈</button>
+            <div class="chips chips-room" id="room-target-chips">
+              <button class="chip is-active" data-target="pickle" type="button">피클AI</button>
+              <button class="chip" data-target="muse" type="button">메타 뮤즈</button>
+            </div>
           </div>
           <div id="interject-row" class="interject-row" hidden>
             <button id="interject-chip" class="interject-chip is-active" type="button" aria-pressed="true"
@@ -117,6 +148,11 @@
             <button id="resume-chip" class="resume-chip" type="button" aria-pressed="false"
               title="직전 회의 결론을 이어서 물어봐요">🔄 직전 회의 이어서</button>
             <span id="resume-preview" class="resume-preview"></span>
+          </div>
+          <div id="room-quick" class="quick-row" role="group" aria-label="원탭 단축">
+            <button class="quick-chip" type="button" data-quick="review"><span class="q-long">🎮 게임 검수 요청</span><span class="q-short">🎮 검수 요청</span></button>
+            <button class="quick-chip" type="button" data-quick="meeting20"><span class="q-long">🤝 20턴 회의 열기</span><span class="q-short">🤝 20턴</span></button>
+            <button class="quick-chip" type="button" data-quick="recap"><span class="q-long">📋 상황 정리</span><span class="q-short">📋 정리</span></button>
           </div>
           <textarea id="room-input" rows="2" maxlength="4000" placeholder="채팅방에 말 걸기"></textarea>
           <div id="room-attach" class="attach-chips" hidden></div>

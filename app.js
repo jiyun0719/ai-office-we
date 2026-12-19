@@ -1,7 +1,10 @@
 /* AI 비서실 웹 앱
  * - Google 로그인 게이트(sessionStorage 세션)
- * - 탭 1 비서실 지시: 대상 선택 -> 1회 질문, 25초 폴링, 화면에 뜨면 ack
- * - 탭 2 에이전트 채팅방: 28초 피드 동기화, 말풍선 대화, 정리/되돌리기는 화면에서만
+ * - 탭 1 비서실 지시: 대상 선택 -> 1회 질문, 12초 폴링, 화면에 뜨면 ack
+ * - 탭 2 에이전트 채팅방: 주제별 필터(게임 검수·자동 회의·일반·기타)+검색, 스레드(안건) 묶음,
+ *   상태 배지(대기중·답변완료·해결됨)와 해결됨 접기, 상단 고정 요약(합의·남은 할 일),
+ *   12초 증분 폴링 + 안 읽은 글 배지, 원탭 단축 버튼, 정리/되돌리기는 화면에서만
+ * - 탭 3 협업 게시판: 주제별 보드·고정된 최종 결과·작업 타임라인
  * 비밀값은 이 파일에도 없다(로그인은 구글 ID 토큰 -> 릴레이가 세션 토큰 발급).
  */
 (function () {
@@ -10,10 +13,12 @@
   var CFG = window.AI_OFFICE_CONFIG || {};
   var TOKEN_KEY = 'ai-office.session';
   var PREF_KEY = 'ai-office.pref';
-  var DESK_POLL_MS = 25000;
-  var ROOM_POLL_MS = 28000;
-  var COLLAB_POLL_MS = 20000;
+  var DESK_POLL_MS = 12000;
+  var ROOM_POLL_MS = 12000;
+  var COLLAB_POLL_MS = 15000;
   var TIDY_KEEP = 6;
+  var PIN_KEY = 'ai-office.summary-pin';
+  var SUMMARY_KEY = 'ai-office.summary-open';
 
   var state = {
     token: null,
@@ -34,6 +39,17 @@
     resume: false,
     resumeCtx: null,
     interjectOff: false,
+    /* 채팅방 필터·상태·요약 (2026-12-19) */
+    roomCat: 'all',          // all | game | meeting | general
+    roomQuery: '',
+    roomPendingOnly: false,
+    roomOpen: {},            // 스레드 키 -> 펼침(true)/접힘(false). 없으면 해결됨만 접힘
+    roomResolving: {},       // 스레드 키 -> 해결됨 표시 요청 중
+    roomPinned: '',          // 요약 카드에 손으로 고정한 스레드 키(localStorage)
+    summaryOpen: false,       // 기본은 한 줄 요약만 보이는 접힘 상태(펼치면 전체, localStorage에 기억)
+    unread: {},              // 안 읽은 항목 id -> true
+    seen: {},                // 항목 id -> 서명(상태·답변·해결됨)
+    feedSince: null,         // 증분 폴링 기준 시각(ISO)
     /* 협업 게시판 */
     collabTopic: '',
     collabTurns: 6,
@@ -80,6 +96,17 @@
     el.collabTurns = $('collab-turns');
     el.collabHint = $('collab-hint');
     el.collabStatus = $('collab-status');
+    el.tabRoomBadge = $('tab-room-badge');
+    el.roomCats = $('room-cats');
+    el.roomSearch = $('room-search');
+    el.roomPendingOnly = $('room-pending-only');
+    el.roomUnread = $('room-unread');
+    el.summaryToggle = $('summary-toggle');
+    el.summaryTitle = $('summary-title');
+    el.summaryCaret = $('summary-caret');
+    el.summaryBody = $('summary-body');
+    el.summaryCounts = $('summary-counts');
+    el.roomQuick = $('room-quick');
     el.phone = document.querySelector('.phone');
     el.targetChips = $('target-chips');
     el.roomTargetChips = $('room-target-chips');
@@ -355,18 +382,29 @@
   function loadPref() {
     try {
       var raw = sessionStorage.getItem(PREF_KEY);
-      if (!raw) return;
-      var p = JSON.parse(raw);
-      if (p.target === 'muse' || p.target === 'pickle') state.target = p.target;
-      if (p.mode === 'meeting' || p.mode === 'single') state.mode = p.mode;
-      if ([4, 6, 8, 10, 20].indexOf(Number(p.turns)) !== -1) state.turns = Number(p.turns);
-      if ([4, 6, 10, 20].indexOf(Number(p.collabTurns)) !== -1) state.collabTurns = Number(p.collabTurns);
+      if (raw) {
+        var p = JSON.parse(raw);
+        if (p.target === 'muse' || p.target === 'pickle') state.target = p.target;
+        if (p.mode === 'meeting' || p.mode === 'single') state.mode = p.mode;
+        if ([4, 6, 8, 10, 20].indexOf(Number(p.turns)) !== -1) state.turns = Number(p.turns);
+        if ([4, 6, 10, 20].indexOf(Number(p.collabTurns)) !== -1) state.collabTurns = Number(p.collabTurns);
+        if (['all', 'game', 'meeting', 'general'].indexOf(p.roomCat) !== -1) state.roomCat = p.roomCat;
+        if (p.roomPendingOnly === true) state.roomPendingOnly = true;
+      }
+    } catch (e) { /* 무시 */ }
+    try {
+      state.roomPinned = localStorage.getItem(PIN_KEY) || '';
+      var summaryPref = localStorage.getItem(SUMMARY_KEY);
+      state.summaryOpen = summaryPref === '1';
     } catch (e) { /* 무시 */ }
   }
 
   function savePref() {
     try {
-      sessionStorage.setItem(PREF_KEY, JSON.stringify({ target: state.target, mode: state.mode, turns: state.turns, collabTurns: state.collabTurns }));
+      sessionStorage.setItem(PREF_KEY, JSON.stringify({
+        target: state.target, mode: state.mode, turns: state.turns, collabTurns: state.collabTurns,
+        roomCat: state.roomCat, roomPendingOnly: state.roomPendingOnly
+      }));
     } catch (e) { /* 무시 */ }
   }
 
@@ -524,9 +562,10 @@
       if (document.hidden || state.tab !== 'desk') return;
       pollDesk();
     }, DESK_POLL_MS);
+    // 채팅방 피드는 다른 탭에 있어도 12초마다 증분(since) 확인해 '새 글 N' 배지를 띄운다.
     state.timers.room = setInterval(function () {
-      if (document.hidden || state.tab !== 'room') return;
-      refreshRoom();
+      if (document.hidden) return;
+      pollRoom();
     }, ROOM_POLL_MS);
     state.timers.collab = setInterval(function () {
       if (document.hidden || state.tab !== 'collab') return;
@@ -542,16 +581,21 @@
     el.panelDesk.hidden = tab !== 'desk';
     el.panelRoom.hidden = tab !== 'room';
     el.panelCollab.hidden = tab !== 'collab';
-    // 협업 게시판은 PC에서 넓게(2단) 보여 준다.
-    if (el.phone) el.phone.classList.toggle('is-wide', tab === 'collab');
+    // 협업 게시판은 PC에서 2단, 채팅방은 PC에서 조금 넓게 보여 준다.
+    if (el.phone) {
+      el.phone.classList.toggle('is-wide', tab === 'collab');
+      el.phone.classList.toggle('is-room', tab === 'room');
+    }
     if (tab === 'desk') {
       if (!silent) pollDesk();
     } else if (tab === 'room') {
+      clearUnread();
       if (!silent) refreshRoom();
       scrollRoomToEnd();
     } else {
       if (!silent) refreshCollab();
     }
+    updateUnreadUi();
   }
 
   /* ------------------------------------------------------------------ 설정 반영 */
@@ -598,16 +642,34 @@
     el.deskStatus.textContent = text;
   }
 
+  // 항목 하나의 상태: 대기중 → 해결됨 → 중지됨 → 답변완료 순으로 본다.
+  function itemStatus(item) {
+    if (item.status === 'pending') return 'pending';
+    if (item.resolved === true) return 'resolved';
+    if (item.stopped) return 'stopped';
+    return 'answered';
+  }
+
   function renderDesk() {
     el.deskList.innerHTML = '';
     var rows = state.desk;
     el.deskEmpty.hidden = rows.length > 0;
     rows.forEach(function (item) {
       var sp = speaker(item.source);
-      var li = h('li', 'desk-item');
+      var li = h('li', 'desk-item' + (item.resolved === true ? ' is-resolved' : ''));
       var top = h('div', 'desk-item-top');
       top.appendChild(h('span', 'desk-item-who', sp.name));
-      top.appendChild(h('span', 'desk-item-time', fmtTime(item.created_at)));
+      var right = h('div', 'desk-item-right');
+      right.appendChild(statusBadge(itemStatus(item)));
+      right.appendChild(h('span', 'desk-item-time', fmtTime(item.created_at)));
+      var resolved = item.resolved === true;
+      var resBtn = h('button', 'resolve-btn' + (resolved ? ' is-on' : ''), resolved ? '되돌리기' : '해결됨');
+      resBtn.type = 'button';
+      resBtn.dataset.deskResolve = item.id;
+      resBtn.setAttribute('aria-pressed', resolved ? 'true' : 'false');
+      resBtn.title = resolved ? '해결됨을 되돌려요' : '해결됨으로 표시해요';
+      right.appendChild(resBtn);
+      top.appendChild(right);
       li.appendChild(top);
 
       var msg = item.meeting_id ? (parseHeader(item.message) || {}).body || item.message : item.message;
@@ -624,10 +686,6 @@
         var replyImgs = imagesRow(item.reply_images);
         if (replyImgs) replyBox.appendChild(replyImgs);
         li.appendChild(replyBox);
-      } else if (item.status === 'pending') {
-        var wait = h('div');
-        wait.appendChild(h('span', 'badge-wait', '답변 대기 중'));
-        li.appendChild(wait);
       }
       el.deskList.appendChild(li);
     });
@@ -723,6 +781,7 @@
       clearAttach('desk');
       state.pendingId = res.item.id;
       state.desk = [res.item].concat(state.desk).slice(0, 8);
+      markSeen(res.item);
       renderDesk();
       setDeskStatus('지시를 보냈어요. 답변을 기다리는 중이에요. 25초마다 확인해요.', 'wait');
       refreshRoom().catch(function () { /* 무시 */ });
@@ -805,68 +864,580 @@
     return h('div', 'stopped-note', text);
   }
 
-  function buildRoomNodes() {
-    var groups = [];
-    (state.feed || []).forEach(function (item) {
-      var group = [];
-      var isRelay = Boolean(item.meeting_id) && Number(item.turn_index) > 1;
-      var interjections = Array.isArray(item.interjections) ? item.interjections : [];
-      function pushInterjections() {
-        interjections.forEach(function (row) {
-          var text = String((row && row.text) || '').trim();
-          if (!text) return;
-          var wrap = h('div', 'msg-row mine');
-          var bubble = h('div', 'bubble interject', '💬 중간 개입: ' + text);
-          var rowImgs = imagesRow(row && row.images);
-          if (rowImgs) bubble.appendChild(rowImgs);
-          wrap.appendChild(bubble);
-          group.push(wrap);
-        });
-      }
-      if (item.stopped && isRelay) {
-        group.push(relayBadge(item));
-      } else if (item.stopped) {
-        group.push(mineBubble(item));
-        pushInterjections();
-        group.push(stoppedNote(item));
-      } else if (isRelay) {
-        group.push(relayBadge(item));
-        pushInterjections();
-        if (item.reply) group.push(theirsBubble(item));
-        else if (item.status === 'pending') group.push(h('div', 'waiting', '답변을 기다리는 중…'));
+  /* ------------------------------------------------------------------ 주제 분류 · 스레드(안건) */
+  // 자동 분류: 회의·게시판(meeting_id·board) → 자동 회의, 게임 검수 키워드가 있는 1회 질문 → 게임 검수, 나머지 → 일반·기타.
+  var GAME_RE = /(백화점|계산대|캐셔|POS|스캔|패치|커밋|빌드|NPC|부티크|진열|타임세일|매장|게임|3D|Phase|검수|DAY\s*1|인벤토리|재고|영수증|바코드|매대|시뮬레이터|쇼핑몰)/i;
+  var CAT_LABEL = { all: '전체', game: '게임 검수', meeting: '자동 회의', general: '일반·기타' };
+  var STATUS_LABEL = { pending: '대기중', answered: '답변완료', resolved: '해결됨', stopped: '중지됨' };
+  var STATUS_PREFIX = { resolved: '✓ ' };
+
+  function fmtWhen(iso) {
+    if (!iso) return '';
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) return '';
+    var now = new Date();
+    var sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
+    var hh = String(d.getHours()).padStart(2, '0');
+    var mm = String(d.getMinutes()).padStart(2, '0');
+    if (sameDay) return hh + ':' + mm;
+    return (d.getMonth() + 1) + '/' + d.getDate() + ' ' + hh + ':' + mm;
+  }
+
+  // 서버 시각(초 단위 ISO)에서 deltaMs 만큼 옮긴 ISO 문자열. since 경계에서 새 글이 빠지지 않게 2초 여유를 둔다.
+  function shiftIso(iso, deltaMs) {
+    var d = new Date(iso || new Date().toISOString());
+    if (isNaN(d.getTime())) d = new Date();
+    return new Date(d.getTime() + deltaMs).toISOString().replace(/\.\d{3}Z$/, 'Z');
+  }
+
+  function interjectionText(item) {
+    return (Array.isArray(item.interjections) ? item.interjections : [])
+      .map(function (row) { return String((row && row.text) || ''); }).join(' ');
+  }
+
+  function itemSearchText(item) {
+    return [item.topic || '', item.message || '', item.reply || '', interjectionText(item)].join(' ');
+  }
+
+  function threadKindOf(item) {
+    if (item.board) return 'board';
+    if (item.meeting_id) return 'meeting';
+    if (GAME_RE.test(itemSearchText(item))) return 'game';
+    return 'single';
+  }
+
+  function threadKeyOf(item) {
+    var kind = threadKindOf(item);
+    if (kind === 'board') return 'board:' + String(item.board);
+    if (kind === 'meeting') return 'meeting:' + String(item.meeting_id);
+    if (kind === 'game') return 'folder:game';
+    return 'single:' + String(item.id);
+  }
+
+  // 스레드 상태: 대기중(답변 대기) → 해결됨 → 중지됨 → 답변완료
+  function threadStatusOf(t) {
+    if (t.items.some(function (i) { return i.status === 'pending'; })) return 'pending';
+    if (t.items.some(function (i) { return i.resolved === true; })) return 'resolved';
+    if (t.items.every(function (i) { return i.stopped === true; })) return 'stopped';
+    return 'answered';
+  }
+
+  function threadTitleOf(t) {
+    var first = t.items[0] || {};
+    if (t.kind === 'game') return '백화점 3D 게임 검수';
+    if (t.kind === 'board') return String(first.board || '협업 게시판');
+    if (t.kind === 'meeting') {
+      var topic = '';
+      for (var i = t.items.length - 1; i >= 0 && !topic; i--) topic = String(t.items[i].topic || '').trim();
+      if (!topic) { var hd = parseHeader(first.message); topic = (hd && hd.topic) || ''; }
+      return topic || '자동 회의';
+    }
+    var raw = stripRoleHints(stripResumeContext(String(first.message || '')));
+    var line = raw.split('\n').map(function (l) { return l.trim(); }).filter(Boolean)[0] || '질문';
+    return summarize(oneLine(line), 44);
+  }
+
+  function threadKickerOf(t) {
+    if (t.kind === 'board') return '🗂 협업 게시판';
+    if (t.kind === 'meeting') return '🤝 자동 회의';
+    if (t.kind === 'game') return '🎮 게임 검수';
+    return '💬 1회 질문';
+  }
+
+  function threadMetaOf(t) {
+    var last = t.items[t.items.length - 1] || {};
+    var when = fmtWhen(t.lastAt);
+    if (t.kind === 'meeting') {
+      var max = Number(last.max_turns) || Number((t.items[0] || {}).max_turns) || 0;
+      var pendingItem = t.items.filter(function (i) { return i.status === 'pending'; })[0];
+      var parts = [max + '턴 회의'];
+      if (pendingItem) {
+        parts.push((Number(pendingItem.turn_index) || 0) + '/' + max + '턴 · ' + speaker(pendingItem.source).name + ' 답변 대기');
+      } else if (t.status === 'stopped') {
+        parts.push('중지됨');
       } else {
-        group.push(mineBubble(item));
-        pushInterjections();
-        if (item.reply) group.push(theirsBubble(item));
-        else if (item.status === 'pending') group.push(h('div', 'waiting', '답변을 기다리는 중…'));
+        parts.push('마지막 ' + (Number(last.turn_index) || 0) + '/' + max + '턴');
       }
-      groups.push(group);
+      if (when) parts.push(when);
+      return parts.join(' · ');
+    }
+    if (t.kind === 'board' || t.kind === 'game') return [t.items.length + '건', when].filter(Boolean).join(' · ');
+    return ['1회 질문', when].filter(Boolean).join(' · ');
+  }
+
+  function buildThreads(items) {
+    var map = {};
+    var list = [];
+    (items || []).forEach(function (item) {
+      var key = threadKeyOf(item);
+      var t = map[key];
+      if (!t) {
+        t = map[key] = { key: key, kind: threadKindOf(item), items: [] };
+        list.push(t);
+      }
+      t.items.push(item);
     });
-    return groups;
+    list.forEach(function (t) {
+      t.items.sort(function (a, b) { return String(a.created_at || '').localeCompare(String(b.created_at || '')); });
+      t.title = threadTitleOf(t);
+      t.status = threadStatusOf(t);
+      t.lastAt = '';
+      t.items.forEach(function (i) {
+        var at = String(i.replied_at || i.created_at || '');
+        if (at > t.lastAt) t.lastAt = at;
+      });
+      t.cat = t.kind === 'meeting' || t.kind === 'board' ? 'meeting' : (t.kind === 'game' ? 'game' : 'general');
+    });
+    list.sort(function (a, b) { return String(a.lastAt).localeCompare(String(b.lastAt)); });
+    return list;
+  }
+
+  function catCounts(threads) {
+    var counts = { all: threads.length, game: 0, meeting: 0, general: 0, pending: 0 };
+    threads.forEach(function (t) {
+      if (counts[t.cat] !== undefined) counts[t.cat] += 1;
+      if (t.status === 'pending') counts.pending += 1;
+    });
+    return counts;
+  }
+
+  function threadMatches(t, words) {
+    var hay = [t.title, threadKickerOf(t)]
+      .concat(t.items.map(itemSearchText))
+      .concat(t.items.map(function (i) { return speaker(i.source).name; }))
+      .join('\n').toLowerCase();
+    return words.every(function (w) { return hay.indexOf(w) !== -1; });
+  }
+
+  function filteredThreads(threads) {
+    var q = state.roomQuery.trim().toLowerCase();
+    var words = q ? q.split(/\s+/).filter(Boolean) : [];
+    return threads.filter(function (t) {
+      if (state.roomCat !== 'all' && t.cat !== state.roomCat) return false;
+      if (state.roomPendingOnly && t.status !== 'pending') return false;
+      if (words.length && !threadMatches(t, words)) return false;
+      return true;
+    });
+  }
+
+  // 지금 필터·검색으로 이 항목의 스레드가 보이는지(보낸 직후 확인용).
+  function showsThread(item) {
+    var key = threadKeyOf(item);
+    return filteredThreads(buildThreads(state.feed)).some(function (t) {
+      return t.key === key || t.items.some(function (i) { return i.id === item.id; });
+    });
+  }
+
+  // 해결됨으로 표시한 스레드는 기본으로 접어 둔다. 펼침/접힘을 손으로 바꾼 적이 있으면 그걸 따른다.
+  function isThreadOpen(t) {
+    var explicit = state.roomOpen[t.key];
+    if (explicit !== undefined) return Boolean(explicit);
+    return t.status !== 'resolved';
+  }
+
+  function statusBadge(status) {
+    var label = STATUS_LABEL[status] || status;
+    return h('span', 'status-badge is-' + status, (STATUS_PREFIX[status] || '') + label);
+  }
+
+  function threadPreview(t) {
+    for (var i = t.items.length - 1; i >= 0; i--) {
+      var it = t.items[i];
+      if (it.reply && !it.stopped) return speaker(it.source).name + ' · ' + summarize(oneLine(it.reply), 90);
+    }
+    var last = t.items[t.items.length - 1];
+    if (!last) return '';
+    if (last.stopped) return '🛑 중지됨 · ' + summarize(oneLine(stripRoleHints(stripResumeContext(String(last.message || '')))), 80);
+    return summarize(oneLine(stripRoleHints(stripResumeContext(String(last.message || '')))), 80);
+  }
+
+  // 항목 하나를 말풍선 묶음으로: 기존 채팅방 말풍선 모양(내 말풍선·상대 말풍선·중계 배지·중지 안내)을 그대로 쓴다.
+  function itemNodes(item) {
+    var nodes = [];
+    var isRelay = Boolean(item.meeting_id) && Number(item.turn_index) > 1;
+    var interjections = Array.isArray(item.interjections) ? item.interjections : [];
+    function pushInterjections() {
+      interjections.forEach(function (row) {
+        var text = String((row && row.text) || '').trim();
+        if (!text) return;
+        var wrap = h('div', 'msg-row mine');
+        var bubble = h('div', 'bubble interject', '💬 중간 개입: ' + text);
+        var rowImgs = imagesRow(row && row.images);
+        if (rowImgs) bubble.appendChild(rowImgs);
+        wrap.appendChild(bubble);
+        nodes.push(wrap);
+      });
+    }
+    if (item.stopped && isRelay) {
+      nodes.push(relayBadge(item));
+    } else if (item.stopped) {
+      nodes.push(mineBubble(item));
+      pushInterjections();
+      nodes.push(stoppedNote(item));
+    } else if (isRelay) {
+      nodes.push(relayBadge(item));
+      pushInterjections();
+      if (item.reply) nodes.push(theirsBubble(item));
+      else if (item.status === 'pending') nodes.push(h('div', 'waiting', '답변을 기다리는 중…'));
+    } else {
+      nodes.push(mineBubble(item));
+      pushInterjections();
+      if (item.reply) nodes.push(theirsBubble(item));
+      else if (item.status === 'pending') nodes.push(h('div', 'waiting', '답변을 기다리는 중…'));
+    }
+    return nodes;
+  }
+
+  function threadCard(t) {
+    var open = isThreadOpen(t);
+    var card = h('article', 'thread' + (open ? '' : ' is-collapsed'));
+    card.dataset.thread = t.key;
+    card.dataset.cat = t.cat;
+    card.dataset.status = t.status;
+
+    var head = h('div', 'thread-head');
+    var main = h('button', 'thread-main');
+    main.type = 'button';
+    main.dataset.threadToggle = t.key;
+    main.setAttribute('aria-expanded', open ? 'true' : 'false');
+    main.title = t.title;
+    main.appendChild(h('span', 'thread-caret', open ? '▾' : '▸'));
+    var title = h('span', 'thread-title');
+    title.appendChild(h('span', 'thread-kicker', threadKickerOf(t)));
+    title.appendChild(h('span', 'thread-name', t.title));
+    main.appendChild(title);
+    head.appendChild(main);
+
+    var sub = h('div', 'thread-sub');
+    sub.appendChild(statusBadge(t.status));
+    sub.appendChild(h('span', 'thread-meta', threadMetaOf(t)));
+    var pinned = state.roomPinned === t.key;
+    var pin = h('button', 'pin-btn' + (pinned ? ' is-on' : ''), pinned ? '📌 고정됨' : '📌 고정');
+    pin.type = 'button';
+    pin.dataset.threadPin = t.key;
+    pin.setAttribute('aria-pressed', pinned ? 'true' : 'false');
+    pin.title = pinned ? '요약 카드에서 이 안건 고정을 풀어요' : '이 안건을 요약 카드에 고정해요';
+    sub.appendChild(pin);
+    var resolved = t.status === 'resolved';
+    var res = h('button', 'resolve-btn' + (resolved ? ' is-on' : ''), resolved ? '되돌리기' : '해결됨');
+    res.type = 'button';
+    res.dataset.threadResolve = t.key;
+    res.setAttribute('aria-pressed', resolved ? 'true' : 'false');
+    res.title = resolved ? '해결됨을 되돌려요' : '해결됨으로 표시하고 접어 둬요';
+    if (state.roomResolving[t.key]) res.disabled = true;
+    sub.appendChild(res);
+    head.appendChild(sub);
+    card.appendChild(head);
+
+    if (!open) {
+      var prev = threadPreview(t);
+      if (prev) card.appendChild(h('div', 'thread-preview', prev));
+    } else {
+      var body = h('div', 'thread-body');
+      t.items.forEach(function (item) {
+        itemNodes(item).forEach(function (node) { body.appendChild(node); });
+      });
+      card.appendChild(body);
+    }
+    return card;
+  }
+
+  function renderRoomCats(counts) {
+    if (el.roomCats) {
+      Array.prototype.forEach.call(el.roomCats.children, function (btn) {
+        var cat = btn.dataset.cat;
+        btn.classList.toggle('is-active', state.roomCat === cat);
+        btn.setAttribute('aria-selected', state.roomCat === cat ? 'true' : 'false');
+        btn.textContent = (CAT_LABEL[cat] || cat) + ' ' + (counts[cat] || 0);
+      });
+    }
+    if (el.roomPendingOnly) {
+      el.roomPendingOnly.classList.toggle('is-active', state.roomPendingOnly);
+      el.roomPendingOnly.setAttribute('aria-pressed', state.roomPendingOnly ? 'true' : 'false');
+      el.roomPendingOnly.textContent = '대기중만 보기 ' + (counts.pending || 0);
+    }
+  }
+
+  /* ------------------------------------------------------------------ 상단 고정 요약: 현재 합의 · 남은 할 일 */
+  // 합의: ① 손으로 고정한 안건 → ② 협업 게시판의 '고정된 최종 결과' → ③ [최종 결과] 답변 → ④ 가장 최근 답변
+  function currentAgreement(threads) {
+    var pinnedThread = state.roomPinned ? threads.filter(function (t) { return t.key === state.roomPinned; })[0] : null;
+    if (pinnedThread) {
+      var lastReply = '';
+      for (var i = pinnedThread.items.length - 1; i >= 0; i--) {
+        if (pinnedThread.items[i].reply && !pinnedThread.items[i].stopped) { lastReply = String(pinnedThread.items[i].reply); break; }
+      }
+      return {
+        title: pinnedThread.title, source: '고정', pinned: true, threadKey: pinnedThread.key,
+        quote: lastReply ? summarize(oneLine(lastReply), 96) : '아직 답변이 없어요.'
+      };
+    }
+    var pin = null;
+    (state.collabBoards || []).forEach(function (b) {
+      if (b && b.pinned && (!pin || String(b.pinned.updated_at || '') > String(pin.updated_at || ''))) pin = b.pinned;
+    });
+    if (pin) {
+      return {
+        title: String(pin.topic || '최종 결과'),
+        source: '최종 결과' + (pin.updated_at ? ' · ' + fmtWhen(pin.updated_at) : ''),
+        pinned: false,
+        threadKey: 'board:' + String(pin.topic || ''),
+        quote: summarize(oneLine(pin.title || pin.body || ''), 96)
+      };
+    }
+    for (var j = threads.length - 1; j >= 0; j--) {
+      var t = threads[j];
+      for (var k = t.items.length - 1; k >= 0; k--) {
+        var it = t.items[k];
+        if (it.reply && /^\s*\[최종 결과\]/.test(String(it.reply))) {
+          return {
+            title: t.title,
+            source: '최종 결과 · ' + fmtWhen(it.replied_at || it.created_at),
+            pinned: false, threadKey: t.key,
+            quote: summarize(oneLine(String(it.reply).replace(/^\s*\[최종 결과\]\s*/, '')), 96)
+          };
+        }
+      }
+    }
+    for (var m = threads.length - 1; m >= 0; m--) {
+      var tt = threads[m];
+      if (tt.status !== 'answered' && tt.status !== 'resolved') continue;
+      for (var n = tt.items.length - 1; n >= 0; n--) {
+        var row = tt.items[n];
+        if (row.reply && !row.stopped) {
+          return {
+            title: tt.title,
+            source: '최근 답변 · ' + fmtWhen(row.replied_at || row.created_at),
+            pinned: false, threadKey: tt.key,
+            quote: summarize(oneLine(row.reply), 96)
+          };
+        }
+      }
+    }
+    return null;
+  }
+
+  function renderRoomSummary(threads) {
+    if (!el.summaryBody) return;
+    var pending = threads.filter(function (t) { return t.status === 'pending'; });
+    var answered = threads.filter(function (t) { return t.status === 'answered'; });
+    var resolved = threads.filter(function (t) { return t.status === 'resolved'; });
+    var agree = currentAgreement(threads);
+
+    el.summaryToggle.setAttribute('aria-expanded', state.summaryOpen ? 'true' : 'false');
+    el.summaryCaret.textContent = state.summaryOpen ? '▾' : '▸';
+    // 접혀 있어도 머리글에 지금 합의가 한 줄로 보인다.
+    if (el.summaryTitle) {
+      el.summaryTitle.textContent = state.summaryOpen
+        ? '현재 합의 · 남은 할 일'
+        : (agree ? '합의 · ' + agree.title : '현재 합의 · 남은 할 일');
+    }
+    el.summaryBody.hidden = !state.summaryOpen;
+    el.summaryCounts.textContent = '대기 ' + pending.length + ' · 답변완료 ' + answered.length + ' · 해결됨 ' + resolved.length;
+    if (!state.summaryOpen) return;
+    el.summaryBody.innerHTML = '';
+
+    var rowA = h('div', 'summary-row');
+    rowA.appendChild(h('span', 'summary-label', '합의'));
+    var textA = h('div', 'summary-text');
+    if (agree) {
+      var line = h('div', 'summary-agree');
+      line.appendChild(h('span', 'summary-agree-title', agree.title));
+      line.appendChild(h('span', 'summary-agree-src', '· ' + agree.source));
+      textA.appendChild(line);
+      if (agree.quote) textA.appendChild(h('div', 'summary-quote', agree.quote));
+      if (agree.pinned) {
+        var unpin = h('button', 'summary-unpin', '고정 해제');
+        unpin.type = 'button';
+        unpin.dataset.summaryUnpin = '1';
+        textA.appendChild(unpin);
+      }
+    } else {
+      textA.appendChild(h('span', 'summary-none', '아직 확정된 합의가 없어요. 안건을 고정해 두면 여기에 계속 보여요.'));
+    }
+    rowA.appendChild(textA);
+    el.summaryBody.appendChild(rowA);
+
+    // 남은 할 일: 가장 최근에 답을 기다리는 안건 한 줄(+ 나머지 건수)
+    var rowB = h('div', 'summary-row');
+    rowB.appendChild(h('span', 'summary-label', '남은 할 일'));
+    var textB = h('div', 'summary-text');
+    if (pending.length) {
+      var latest = pending[pending.length - 1];
+      var lineB = h('div', 'summary-task-line');
+      lineB.title = latest.title + ' · ' + threadMetaOf(latest);
+      lineB.appendChild(h('span', 'summary-task-badge', '대기중'));
+      lineB.appendChild(h('span', 'summary-task-title', latest.title));
+      if (pending.length > 1) lineB.appendChild(h('span', 'summary-more', '외 ' + (pending.length - 1) + '건'));
+      textB.appendChild(lineB);
+    } else {
+      textB.appendChild(h('span', 'summary-none', '지금 답을 기다리는 안건은 없어요.'));
+    }
+    rowB.appendChild(textB);
+    el.summaryBody.appendChild(rowB);
+  }
+
+  function emptyRoomText(total) {
+    if (state.roomQuery.trim()) return '「' + state.roomQuery.trim() + '」 검색 결과가 없어요.';
+    if (state.roomPendingOnly) return '대기 중인 안건이 없어요.\n새로 답을 기다리는 글이 생기면 여기에 바로 보여요.';
+    if (!total) return '아직 대화가 없어요.\n아래에서 피클AI나 메타 뮤즈에게 말을 걸어 보세요.';
+    if (state.roomCat === 'game') return '게임 검수 글이 없어요.';
+    if (state.roomCat === 'meeting') return '자동 회의가 없어요.';
+    if (state.roomCat === 'general') return '일반 질문이 없어요.';
+    return '조건에 맞는 안건이 없어요.';
   }
 
   function renderRoom() {
-    var groups = buildRoomNodes();
+    var threads = buildThreads(state.feed);
+    var counts = catCounts(threads);
+    renderRoomCats(counts);
+    renderRoomSummary(threads);
+    var shown = filteredThreads(threads);
     var stick = nearBottom();
     var hidden = 0;
-    if (state.tidy && groups.length > TIDY_KEEP) {
-      hidden = groups.length - TIDY_KEEP;
-      groups = groups.slice(-TIDY_KEEP);
+    if (state.tidy && shown.length > TIDY_KEEP) {
+      hidden = shown.length - TIDY_KEEP;
+      shown = shown.slice(-TIDY_KEEP);
     }
     el.transcript.innerHTML = '';
     updateStopBar();
-    if (!groups.length) {
-      el.transcript.appendChild(h('p', 'empty', '아직 대화가 없어요.\n아래에서 피클AI나 메타 뮤즈에게 말을 걸어 보세요.'));
+    updateUnreadUi();
+    if (!shown.length) {
+      el.transcript.appendChild(h('p', 'empty', emptyRoomText(threads.length)));
       return;
     }
     if (hidden > 0) {
       el.transcript.appendChild(h('div', 'tidy-divider', '이전 대화 ' + hidden + '개 접힘 · 되돌리기로 복구'));
     }
-    groups.forEach(function (group) {
-      group.forEach(function (node) { el.transcript.appendChild(node); });
-    });
+    shown.forEach(function (t) { el.transcript.appendChild(threadCard(t)); });
     if (stick) scrollRoomToEnd();
     syncInterjectUi();
+  }
+
+  // 접기/해결됨처럼 화면을 다시 그려도 읽던 위치를 유지한다.
+  function renderRoomKeepScroll() {
+    var top = el.transcript ? el.transcript.scrollTop : 0;
+    var stick = nearBottom();
+    renderRoom();
+    if (!stick && el.transcript) el.transcript.scrollTop = top;
+  }
+
+  /* ------------------------------------------------------------------ 해결됨 · 고정 · 이동 */
+  function applyResolved(items) {
+    var map = {};
+    (items || []).forEach(function (it) { if (it && it.id) map[it.id] = it; });
+    [state.feed, state.desk].forEach(function (list) {
+      (list || []).forEach(function (it, idx) {
+        if (map[it.id]) list[idx] = Object.assign({}, it, map[it.id]);
+      });
+    });
+  }
+
+  async function toggleThreadResolve(key) {
+    if (state.roomResolving[key]) return;
+    var threads = buildThreads(state.feed);
+    var t = threads.filter(function (x) { return x.key === key; })[0];
+    if (!t) return;
+    var currentlyResolved = t.items.some(function (i) { return i.resolved === true; });
+    var next = !currentlyResolved;
+    var payload = { resolved: next };
+    if (t.kind === 'meeting') payload.meeting_id = String(t.items[0].meeting_id || '');
+    else if (t.kind === 'board') payload.board = String(t.items[0].board || '');
+    else payload.ids = t.items.map(function (i) { return i.id; });
+
+    state.roomResolving[key] = true;
+    renderRoomKeepScroll();
+    try {
+      var res = await api('/api/muse-chat/resolve', { method: 'POST', body: payload });
+      applyResolved(res.items || []);
+      if (next) state.roomOpen[key] = false; else delete state.roomOpen[key];
+      el.roomSync.textContent = next
+        ? '✓ 해결됨으로 표시했어요. 접어서 요약만 남겼어요.'
+        : '해결됨을 되돌렸어요. 다시 펼쳐 뒀어요.';
+    } catch (e) {
+      el.roomSync.textContent = e.message || '해결됨 표시를 바꾸지 못했어요.';
+    } finally {
+      delete state.roomResolving[key];
+      renderRoomKeepScroll();   // 버튼의 '처리 중' 상태를 풀어 다시 그린다
+    }
+  }
+
+  async function toggleDeskResolve(id) {
+    var item = (state.desk || []).filter(function (i) { return i.id === id; })[0]
+      || (state.feed || []).filter(function (i) { return i.id === id; })[0];
+    if (!item) return;
+    var next = !(item.resolved === true);
+    try {
+      var res = await api('/api/muse-chat/resolve', { method: 'POST', body: { id: id, resolved: next } });
+      applyResolved(res.items || []);
+      renderDesk();
+      renderRoom();
+      setDeskStatus(next ? '✓ 해결됨으로 표시했어요.' : '해결됨을 되돌렸어요.', null);
+    } catch (e) {
+      setDeskStatus(e.message || '해결됨 표시를 바꾸지 못했어요.', 'error');
+    }
+  }
+
+  function toggleThreadPin(key) {
+    var was = state.roomPinned;
+    state.roomPinned = was === key ? '' : key;
+    try {
+      if (state.roomPinned) localStorage.setItem(PIN_KEY, state.roomPinned);
+      else localStorage.removeItem(PIN_KEY);
+    } catch (e) { /* 무시 */ }
+    renderRoomKeepScroll();
+    if (was === key) el.roomSync.textContent = '요약 고정을 풀었어요.';
+    else el.roomSync.textContent = '📌 요약 카드에 이 안건을 고정했어요.';
+  }
+
+  /* ------------------------------------------------------------------ 안 읽은 글 · 증분 폴링 */
+  function itemSig(item) {
+    return [item.status, item.replied_at || '', item.stopped ? 1 : 0, item.resolved ? 1 : 0,
+      String(item.reply || '').length, (item.interjections || []).length].join('|');
+  }
+
+  function markSeen(item) {
+    if (item && item.id) state.seen[item.id] = itemSig(item);
+  }
+
+  // 처음 보거나 바뀐 항목 id 목록을 돌려주고 seen 서명을 갱신한다.
+  function noteIncoming(items) {
+    var changed = [];
+    (items || []).forEach(function (it) {
+      if (!it || !it.id) return;
+      var sig = itemSig(it);
+      if (state.seen[it.id] !== sig) changed.push(it.id);
+      state.seen[it.id] = sig;
+    });
+    return changed;
+  }
+
+  function unreadCount() { return Object.keys(state.unread || {}).length; }
+
+  function markUnread(ids) {
+    if (!ids || !ids.length) return;
+    if (state.tab === 'room' && nearBottom()) return;   // 보고 있으면 바로 반영
+    ids.forEach(function (id) { state.unread[id] = true; });
+    updateUnreadUi();
+  }
+
+  function clearUnread() {
+    if (unreadCount()) state.unread = {};
+    updateUnreadUi();
+  }
+
+  function updateUnreadUi() {
+    var n = unreadCount();
+    if (el.tabRoomBadge) {
+      el.tabRoomBadge.hidden = n === 0;
+      el.tabRoomBadge.textContent = String(n);
+      var roomTab = (el.tabs || []).filter(function (b) { return b.dataset.tab === 'room'; })[0];
+      if (roomTab) roomTab.setAttribute('aria-label', n ? '에이전트 채팅방 · 새 글 ' + n + '개' : '에이전트 채팅방');
+    }
+    if (el.roomUnread) {
+      el.roomUnread.hidden = n === 0 || state.tab !== 'room';
+      el.roomUnread.textContent = '새 글 ' + n + '개 · 보기';
+    }
   }
 
   function nearBottom() {
@@ -1144,10 +1715,21 @@
     }
   }
 
+  async function loadBoards() {
+    try {
+      var b = await api('/api/collab/boards');
+      state.collabBoards = b.boards || [];
+    } catch (e) { /* 보드 조회 실패는 요약 카드만 비어 보이게 둔다 */ }
+  }
+
   async function refreshRoom() {
     try {
-      var data = await api('/api/agent-chat/feed?limit=60');
-      state.feed = data.items || [];
+      var data = await api('/api/agent-chat/feed?limit=100');
+      var items = data.items || [];
+      state.feed = items;
+      state.feedSince = shiftIso(data.server_time || new Date().toISOString(), -2000);
+      noteIncoming(items);            // 처음 받은 피드는 '안 읽음'으로 세지 않는다
+      await loadBoards();
       renderRoom();
       syncResumeUi();
       syncInterjectUi();
@@ -1155,6 +1737,35 @@
       autoAckDesk();
     } catch (e) {
       el.roomSync.textContent = e.message || '동기화 실패';
+    }
+  }
+
+  // 12초마다: since 이후 새로 생기거나 바뀐 항목만 받아 합친다(큰 첨부 사진을 매번 다시 받지 않게).
+  async function pollRoom() {
+    if (!state.feedSince) { refreshRoom(); return; }
+    try {
+      var data = await api('/api/agent-chat/feed?limit=100&since=' + encodeURIComponent(state.feedSince));
+      if (data.server_time) state.feedSince = shiftIso(data.server_time, -2000);
+      var incoming = data.items || [];
+      if (!incoming.length) return;
+      var byId = {};
+      state.feed.forEach(function (it) { byId[it.id] = it; });
+      incoming.forEach(function (it) { byId[it.id] = Object.assign({}, byId[it.id] || {}, it); });
+      var merged = Object.keys(byId).map(function (k) { return byId[k]; });
+      merged.sort(function (a, b) { return String(a.created_at || '').localeCompare(String(b.created_at || '')); });
+      state.feed = merged.slice(-100);
+      var changedIds = noteIncoming(incoming);
+      if (!changedIds.length) return;
+      markUnread(changedIds);
+      await loadBoards();
+      if (state.tab === 'room') renderRoomKeepScroll();
+      syncResumeUi();
+      syncInterjectUi();
+      el.roomSync.textContent = '새 글 ' + changedIds.length + '개 반영 · ' + fmtTime(data.server_time || new Date().toISOString());
+      autoAckDesk();
+    } catch (e) {
+      if (e && e.status === 401) return;
+      /* 다음 폴링에서 다시 시도 */
     }
   }
 
@@ -1217,8 +1828,17 @@
       clearAttach('room');
       state.sentLocal[res.item.id] = true;
       state.feed = state.feed.concat([res.item]);
+      markSeen(res.item);
       // 다음 질문에 옛 맥락이 붙지 않도록 보낸 뒤에는 토글을 자동으로 끈다.
       if (resume) setResume(false);
+      // 지금 필터/검색 때문에 방금 보낸 글이 가려지면 전체로 되돌려 보여 준다.
+      if (!showsThread(res.item)) {
+        state.roomCat = 'all';
+        state.roomQuery = '';
+        state.roomPendingOnly = false;
+        if (el.roomSearch) el.roomSearch.value = '';
+        savePref();
+      }
       renderRoom();
       scrollRoomToEnd();
       el.roomSync.textContent = resume
@@ -1232,6 +1852,42 @@
       state.busy = false;
       button.disabled = false;
     }
+  }
+
+  /* ------------------------------------------------------------------ 원탭 단축 버튼 */
+  function setRoomInputText(text) {
+    if (!el.roomInput) return;
+    el.roomInput.value = text;
+    el.roomInput.style.height = 'auto';
+    el.roomInput.style.height = Math.min(el.roomInput.scrollHeight, 120) + 'px';
+  }
+
+  function applyQuick(kind) {
+    if (kind === 'meeting20') {
+      state.mode = 'meeting';
+      state.turns = 20;
+      setModeUi();
+      savePref();
+      if (el.roomInput) el.roomInput.focus();
+      el.roomSync.textContent = '🤝 20턴 자동 회의를 열었어요 · 안건을 적고 보내면 시작해요';
+      return;
+    }
+    // 게임 검수·상황 정리는 1회 질문으로 새로 묻는다(진행 중 회의에 끼어들기가 켜져 있으면 끈다).
+    state.mode = 'single';
+    if (activeMeetingTurn()) state.interjectOff = true;
+    if (kind === 'review') {
+      state.target = 'pickle';
+      setActive(el.targetChips, 'target', state.target);
+      setActive(el.roomTargetChips, 'target', state.target);
+      setRoomInputText('백화점 3D 최신 빌드 검수해 줘. 새로고침해서 DAY 1부터 확인하고, 안 되는 부분은 재현 위치와 함께 정리해 줘.');
+      el.roomSync.textContent = '🎮 게임 검수 요청을 채웠어요 · 보내기를 누르면 피클AI에게 가요';
+    } else if (kind === 'recap') {
+      setRoomInputText('지금까지 진행 상황을 간단히 정리해 줘. 끝난 것과 남은 일을 나눠서.');
+      el.roomSync.textContent = '📋 진행 상황 정리를 채웠어요 · 보내기를 누르면 질문이 가요';
+    }
+    setModeUi();
+    savePref();
+    if (el.roomInput) el.roomInput.focus();
   }
 
   /* ------------------------------------------------------------------ 협업 게시판 */
@@ -1654,6 +2310,88 @@
     if (el.stopMeeting) el.stopMeeting.addEventListener('click', stopMeeting);
     el.deskRefresh.addEventListener('click', function () { refreshDesk().catch(function () {}); });
 
+    /* 비서실 지시: 카드마다 해결됨 토글 */
+    if (el.deskList) {
+      el.deskList.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('[data-desk-resolve]');
+        if (!btn) return;
+        toggleDeskResolve(btn.dataset.deskResolve);
+      });
+    }
+
+    /* 채팅방: 주제 필터 · 검색 · 대기중만 보기 · 요약 카드 */
+    if (el.roomCats) {
+      el.roomCats.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('[data-cat]');
+        if (!btn) return;
+        state.roomCat = btn.dataset.cat || 'all';
+        savePref();
+        renderRoom();
+        scrollRoomToEnd();
+      });
+    }
+    if (el.roomSearch) {
+      el.roomSearch.addEventListener('input', function () {
+        state.roomQuery = el.roomSearch.value || '';
+        renderRoom();
+        if (el.transcript) el.transcript.scrollTop = 0;
+      });
+    }
+    if (el.roomPendingOnly) {
+      el.roomPendingOnly.addEventListener('click', function () {
+        state.roomPendingOnly = !state.roomPendingOnly;
+        savePref();
+        renderRoom();
+        scrollRoomToEnd();
+      });
+    }
+    if (el.summaryToggle) {
+      el.summaryToggle.addEventListener('click', function () {
+        state.summaryOpen = !state.summaryOpen;
+        try { localStorage.setItem(SUMMARY_KEY, state.summaryOpen ? '1' : '0'); } catch (e) { /* 무시 */ }
+        renderRoom();
+      });
+    }
+    if (el.summaryBody) {
+      el.summaryBody.addEventListener('click', function (ev) {
+        var unpin = ev.target.closest('[data-summary-unpin]');
+        if (unpin && state.roomPinned) toggleThreadPin(state.roomPinned);
+      });
+    }
+    if (el.transcript) {
+      el.transcript.addEventListener('click', function (ev) {
+        var toggle = ev.target.closest('[data-thread-toggle]');
+        if (toggle) {
+          var key = toggle.dataset.threadToggle;
+          var t = buildThreads(state.feed).filter(function (x) { return x.key === key; })[0];
+          if (!t) return;
+          state.roomOpen[key] = !isThreadOpen(t);
+          renderRoomKeepScroll();
+          return;
+        }
+        var resBtn = ev.target.closest('[data-thread-resolve]');
+        if (resBtn) { toggleThreadResolve(resBtn.dataset.threadResolve); return; }
+        var pinBtn = ev.target.closest('[data-thread-pin]');
+        if (pinBtn) { toggleThreadPin(pinBtn.dataset.threadPin); return; }
+      });
+      el.transcript.addEventListener('scroll', function () {
+        if (state.tab === 'room' && unreadCount() && nearBottom()) clearUnread();
+      });
+    }
+    if (el.roomUnread) {
+      el.roomUnread.addEventListener('click', function () {
+        scrollRoomToEnd();
+        clearUnread();
+      });
+    }
+    if (el.roomQuick) {
+      el.roomQuick.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('[data-quick]');
+        if (!btn) return;
+        applyQuick(btn.dataset.quick);
+      });
+    }
+
     [el.deskInput, el.roomInput, el.collabInput].forEach(function (ta) {
       if (!ta) return;
       ta.addEventListener('input', function () {
@@ -1691,9 +2429,9 @@
     });
 
     el.tidy.addEventListener('click', function () {
-      var groups = buildRoomNodes();
-      if (groups.length <= TIDY_KEEP) {
-        el.roomSync.textContent = '접을 대화가 아직 없어요 (' + groups.length + '묶음)';
+      var shown = filteredThreads(buildThreads(state.feed));
+      if (shown.length <= TIDY_KEEP) {
+        el.roomSync.textContent = '접을 대화가 아직 없어요 (' + shown.length + '묶음)';
         return;
       }
       state.tidy = true;
@@ -1723,6 +2461,15 @@
       state.collabItems = [];
       state.collabPinned = null;
       state.collabTopic = '';
+      state.roomCat = 'all';
+      state.roomQuery = '';
+      state.roomPendingOnly = false;
+      state.roomOpen = {};
+      state.roomResolving = {};
+      state.unread = {};
+      state.seen = {};
+      state.feedSince = null;
+      if (el.roomSearch) el.roomSearch.value = '';
       ['desk', 'room', 'collab'].forEach(function (scope) {
         state.attach[scope] = [];
         state.attachLoading[scope] = false;
@@ -1755,6 +2502,7 @@
       el.who.textContent = state.user.name;
       applyPrefToUi();
       switchTab('desk', true);
+      startPolling();
       await refreshDesk();
       await refreshRoom();
       await refreshCollab();

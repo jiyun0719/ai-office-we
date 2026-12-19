@@ -13,12 +13,31 @@
   var IMG_C = { name: 'mock-c.jpg', data_url: 'data:image/jpeg;base64,/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAkGBwgHBgkIBwgKCgkLDRYPDQwMDRsUFRAWIB0iIiAdHx8kKDQsJCYxJx8fLT0tMTU3Ojo6Iys/RD84QzQ5Ojf/2wBDAQoKCg0MDRoPDxo3JR8lNzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzc3Nzf/wAARCAEEAQQDASIAAhEBAxEB/8QAGwABAQEBAQEBAQAAAAAAAAAAAAcGBQgEAwL/xABDEAABAgIEBhAEBQQDAQAAAAAAAQIDBQQGBxESFyE2dLITFjFFUVRVZYOTlKTD0dLiFEFxgSIkMkJSFSMzYTSRsaH/xAAYAQEBAQEBAAAAAAAAAAAAAAAAAQIDBP/EAB8RAQEAAgIDAQEBAAAAAAAAAAABAhETMgNBUSExEv/aAAwDAQACEQMRAD8AroAPU0AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPmpsyoMvwPj6bRqNsl+Bs8VrMK7duvXLup/2fLtjkXLUt7XD8xqjpg5m2ORctS3tcPzG2ORctS3tcPzGqOmDmbY5Fy1Le1w/MbY5Fy1Le1w/Mao6YOZtjkXLUt7XD8xtjkXLUt7XD8xqjpg5m2ORctS3tcPzG2ORctS3tcPzGqOmDmbY5Fy1Le1w/MbY5Fy1Le1w/Mao6YOZtjkXLUt7XD8xtjkXLUt7XD8xqjpg5m2ORctS3tcPzG2ORctS3tcPzGqOmDmbY5Fy1Le1w/MbY5Fy1Le1w/Mao6YOZtjkXLUt7XD8xtjkXLUt7XD8xqjpg5m2ORctS3tcPzG2ORctS3tcPzGqOmDmbY5Fy1Le1w/MbY5Fy1Le1w/Mao6YOZtjkXLUt7XD8xtjkXLUt7XD8xqjpg5m2ORctS3tcPzG2ORctS3tcPzGqOmAAAAAAACY217zdP4Z8srsv/qEsodN/rOx/EwGRcD4W/Bwmot1+Hl3T6ra95un8M3dVs2JRoMHUQ6/6swml9MJij587n7xij587n7ynAzyZfU3UxxR8+dz94xR8+dz95TgOTL6bqY4o+fO5+8Yo+fO5+8pwHJl9N1McUfPnc/eMUfPnc/eU4Dky+m6mOKPnzufvGKPnzufvKcByZfTdTHFHz53P3jFHz53P3lOA5Mvpupjij587n7xij587n7ynAcmX03UxxR8+dz94xR8+dz95TgOTL6bqY4o+fO5+8Yo+fO5+8pwHJl9N1McUfPnc/eMUfPnc/eU4Dky+m6mOKPnzufvGKPnzufvKcByZfTdTHFHz53P3jFHz53P3lOA5Mvpupjij587n7zG1xq7tZmcKhfF/E7JASLh7HgXXucl116/x/8Ap6AI7bHnPRdBZrvNYZ23VWVYgAckAAAAAExtr3m6fwzd1WzYlGgwdRDCW17zdP4Zu6rZsSjQYOohu9Ivp0wAYQAAAAAAAAAAAAAAAAAAAAAAAAAAAAACO2x5z0XQWa7yxEdtjznougs13m/H2WLEADCAAAAACY217zdP4Zu6rZsSjQYOohhLa95un8M3dVs2JRoMHUQ3ekX06YAMIAGYrZXaXVdwoH/Kp6YK/DMddgovzc65UTJ8t3KmS5bxJb/BpwQybWg1hmTVYlKbQ4atRFbRG4CqqLffhKquRfoqf+mapNJj0uO6PS48SPGfdhRIr1c5bkuS9Vy7iHWeK+109MA8yQokSDFZFgvdDiMcjmPYtytVNxUX5KaOU17rDLHJdT3UqHhK5YdL/uI5VS79S/iRPncip/6L4r6NLwDGVStBoM6dDokwa2h09zmsY29VZGVU/av7Vvv/AArwoiKqqbM52Wf1AAEAAAAAAAAAAAAAAAAAjtsec9F0Fmu8sRHbY856LoLNd5vx9lixAAwgAAAAAmNte83T+Gbuq2bEo0GDqIYS2vebp/DN3VbNiUaDB1EN3pF9OmAZ2vVY21dkrosNb6ZHvh0ZEVt7XXfruXdRuT5LlVE+d5iTd0jO2h16+C2WUSWL+aytpFJYv+Hha1f5cK/t+v6ZMf1FiRI0V8WM90SI9yue963q5V3VVfmp/J6scZjGpAAGlAAAKLZ5Xr4LYpROov5XI2j0l6/4eBrl/jwL+36fpnQM5YyzVR6dBjLNKzunUtWg02I59PojUwnxHoqxmKq3O4b0yIv2W+9TZnms1dMgAIAAAAAAAAAAAAAAR22POei6CzXeWIjtsec9F0Fmu834+yxYgAYQAAAAATG2vebp/DN3VbNiUaDB1EMJbXvN0/hm7qtmxKNBg6iG70i+nTI3a5M3UusbKC1XbHQoSIrVal2G9Ecqou6qYOAmXgX72Q88VtiRItaZs6K9z3JTIrUVy3rcjlRE+iIiIn0L4p+kckAHoaAAAAAAAAaWzuZullbaEt7tjpLvhoiNaiq5H5G7u4mFgqt3B9i8HmSFEiQYrIsF7ocRjkcx7FuVqpuKi/JT02cPLP3bNAAckAD8KPTKLSnPbRqTBjOhrc9IcRHK363bgH7gAAAAAAAAAAR22POei6CzXeWIjtsec9F0Fmu834+yxYgAYQAAAAATG2vebp/DN3VbNiUaDB1EMJbXvN0/hm7qtmxKNBg6iG70i+nTPPdcqPFota5tDjtwXLSokREvRfwuXCauThRUU9CEftgljaNPKNMGI1G0yFc+5yqqvZciqqbiJgqxMnAv3viv6RggAehoAAAAAAAB+tFo8Wl0qDRqO3DjRnthw23ol7lW5EvXJuqemCGWZyxsyrbRliI10OiNWkuRXKiqrbkbdd80crV+y/QuZw8t/dM0AByR800hRo8spcGjOwY8SA9kN191zlaqIv8A2fJLokGPHgLBl8aBsNHVmFEhOh7Herf7aIqfi3N1L0S7/Z1ANgAAAAAAAAAABHbY856LoLNd5YiO2x5z0XQWa7zfj7LFiABhAAAAABMba95un8M3dVs2JRoMHUQwlte83T+Gbuq2bEo0GDqIbvSL6dM49bJFCrFJY1CiZIqf3KO/CVEbERFRqru5MqouRcir87jsAxLpHmelUeLRKVGo1IbgRoL3Q4jb0W5yLcqXpk3UPyLVX6pUOfQnU+XNbDmjG5U3EpCJ8l4HcC/ZclypGqTRo9EjugUuBEgRmXYUOKxWuS9L0vRcu4p6ccplGpX5AA2oAAAP6hQ4kaKyFBY6JEe5GsYxL1cq7iInzUq9nlRfgtim86hfmsjqPRnp/h4HOT+XAn7fr+nOWUxiWu7UCrW12UfmG3U+k3OpNz8JG3X4LU+WRFy7uVVyqlxpwDy27u2QAAAAAAAAAAAAAAAAjtsec9F0Fmu8sRHbY856LoLNd5vx9lixAAwgAAAAAmNte83T+Gbuq2bEo0GDqIYS2vebp/DN3VbNiUaDB1EN3pF9OmADCBx6xVZldYoGBT4N0VLsGkQkRIrURVyI65cmVci3pl4cp2AJdCPzay2a0ZqvltKgU5qNT8CpsT1W/KiIqq267Lerk+f3zdJqpWCix3QYknprnNuvWFBWI3cvyObei/ZT0IDpPLV288QqsT6LFZDbJqejnuRqK+jual68KqlyJ/tTRymzCdUtyLMIkCgQ8JUciuSI+67IqI1blS/Jlcnz+9kAvlptnar1NldXWI+Ez4imLcq0mM1Fc1brlwP4ot6/7y5VXIaIA522/wBQAAAAAAAAAAAAAAAAAAAjtsec9F0Fmu8sRHbY856LoLNd5vx9lixAAwgAAAAAmNte83T+Gbuq2bEo0GDqIYS2vebp/DN3VbNiUaDB1EN3pF9OmADCAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAR22POei6CzXeWIjtsec9F0Fmu834+yxYgAYQAAAAATG2vebp/DN3VbNiUaDB1EMJbXvN0/hm7qtmxKNBg6iG70i+nTABhAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAI7bHnPRdBZrvLER22POei6CzXeb8fZYsQAMIAAAAAJjbXvN0/hm7qtmxKNBg6iGEtr3m6fwzd1WzYlGgwdRDd6RfTpgAwgAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEdtjznougs13liI7bHnPRdBZrvN+PssWIAGEAAAAAExtr3m6fwzd1WzYlGgwdRDCW17zdP4Zu6rZsSjQYOohu9Ivp0wAYQAAAAAAAAAAAAAAAAAAAAAAAAAAAAACO2x5z0XQWa7yxEdtjznougs13m/H2WLEADCAAAAADHWh1Vp1Zv6f8BFo0P4bZMPZ3OS/CwbrrkX+KmOxVT3jct6yJ6CxA1M7JqG0dxVT3jct6yJ6BiqnvG5b1kT0FiBeTJdo7iqnvG5b1kT0DFVPeNy3rInoLEByZG0dxVT3jct6yJ6BiqnvG5b1kT0FiA5MjaO4qp7xuW9ZE9AxVT3jct6yJ6CxAcmRtHcVU943LesiegYqp7xuW9ZE9BYgOTI2juKqe8blvWRPQMVU943LesiegsQHJkbR3FVPeNy3rInoGKqe8blvWRPQWIDkyNo7iqnvG5b1kT0DFVPeNy3rInoLEByZG0dxVT3jct6yJ6BiqnvG5b1kT0FiA5MjaO4qp7xuW9ZE9AxVT3jct6yJ6CxAcmRtHcVU943LesiegYqp7xuW9ZE9BYgOTI2juKqe8blvWRPQMVU943LesiegsQHJkbR3FVPeNy3rInoGKqe8blvWRPQWIDkyNgAMIAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAP/2Q==' };
 
   var feed = [
+    // 백화점 3D 게임 검수 1회 질문(자동 분류 '게임 검수' 폴더용 목 데이터)
+    {
+      id: 'it_mock_g1',
+      message: '계산대 검수 결과야. 커밋 893b06e 기준으로 새로고침해서 DAY 1부터 봤어.\n- 계산 시작 불안정: 진열이 돼 있어도 계산 대기 칩이 안 뜨는 날이 있어.\n- 벨트 상품 스캔: 클릭하면 카메라가 천장으로 튀어.',
+      source: 'pickle', status: 'done',
+      reply: '정확한 검수 고마워! 계산대 스캔·위치 안내부터 최우선으로 고쳐서 다시 검수 요청할게.',
+      images: [], reply_images: [],
+      created_at: iso(200), replied_at: iso(196), acked: true, meeting_id: null, topic: null,
+      turn_index: 1, max_turns: 1, turns_left: 0, resolved: false, updated_at: null
+    },
+    {
+      id: 'it_mock_g2',
+      message: '뮤즈, 계산대 스캔·조준·위치 안내·POS 개선 패치(커밋 a71472a)가 라이브 배포됐어요!\n- 위치 마커와 안내칩 추가, 벨트 상품 클릭 시 카메라 튐 차단',
+      source: 'web', status: 'done', topic: '백화점 3D a71472a 계산대 패치 검수',
+      reply: '확인했어요. a71472a 계산대 패치 재검수 요청 접수했습니다. 되는 것과 안 되는 것을 나눠서 바로 공유할게요.',
+      images: [], reply_images: [],
+      created_at: iso(190), replied_at: iso(185), acked: true, meeting_id: null,
+      turn_index: 1, max_turns: 1, turns_left: 0, resolved: false, updated_at: null
+    },
     {
       id: 'it_mock_1', message: '내일 아침 서울 비 와? 우산 챙길까?', source: 'pickle', status: 'done',
       reply: '오전 7~9시 강수 60%, 1~3mm예요. 우산 챙기는 게 좋아요. 기온 3도라 목도리도요.',
       images: [IMG_A], reply_images: [IMG_B],
       created_at: iso(95), replied_at: iso(80), acked: true, meeting_id: null, topic: null,
-      turn_index: 1, max_turns: 1, turns_left: 0
+      turn_index: 1, max_turns: 1, turns_left: 0, resolved: false, updated_at: null
     },
     {
       id: 'it_mock_2',
@@ -27,7 +46,7 @@
       reply: '예산은 35만원으로 잡아요. 롱패딩 18만·코트 12만·니트 5만이면 균형이 맞아요. 우선순위는 코트를 먼저.',
       images: [IMG_A], reply_images: [],
       created_at: iso(70), replied_at: iso(58), acked: true, meeting_id: 'mt_mock', topic: '겨울 코디 예산',
-      turn_index: 1, max_turns: 4, turns_left: 3
+      turn_index: 1, max_turns: 4, turns_left: 3, resolved: false, updated_at: null
     },
     {
       id: 'it_mock_3',
@@ -36,7 +55,7 @@
       reply: '무신사 기준 롱패딩 16.9만(90/100 재고 있음), 코트 11.4만이에요. 쿠팡은 1~2만 비싸지만 반품이 쉬워요. 실측표 링크 확인했어요.',
       images: [], reply_images: [IMG_C],
       created_at: iso(52), replied_at: iso(40), acked: true, meeting_id: 'mt_mock', topic: '겨울 코디 예산',
-      turn_index: 2, max_turns: 4, turns_left: 2
+      turn_index: 2, max_turns: 4, turns_left: 2, resolved: false, updated_at: null
     },
     {
       id: 'it_mock_4',
@@ -44,14 +63,14 @@
       source: 'agent-room', status: 'done',
       reply: '가격 차이가 2만원이면 반품·교환 쉬운 쪽으로 가요. 대신 색은 무신사 검정이 낫고, 사이즈는 95로 남기죠.',
       created_at: iso(34), replied_at: iso(22), acked: true, meeting_id: 'mt_mock', topic: '겨울 코디 예산',
-      turn_index: 3, max_turns: 4, turns_left: 1
+      turn_index: 3, max_turns: 4, turns_left: 1, resolved: false, updated_at: null
     },
     {
       id: 'it_mock_5',
       message: '[자동 회의 4/4] 주제: 겨울 코디 예산\n\n> 지난 답변 (메타 뮤즈): "가격 차이가 2만원이면..."\n\n역할: 실행·기능 점검·근거 확인.\n이번이 마지막 턴입니다.',
       source: 'pickle', status: 'pending', reply: null,
       created_at: iso(12), replied_at: null, acked: false, meeting_id: 'mt_mock', topic: '겨울 코디 예산',
-      turn_index: 4, max_turns: 4, turns_left: 0
+      turn_index: 4, max_turns: 4, turns_left: 0, resolved: false, updated_at: null
     }
   ];
 
@@ -94,7 +113,9 @@
       meeting_id: 'mt_collab',
       turn_index: no,
       max_turns: 8,
-      topic: topic
+      topic: topic,
+      resolved: false,
+      updated_at: null
     };
   }
 
@@ -149,8 +170,16 @@
       var body = opts.body || {};
 
       if (path.indexOf('/api/agent-chat/feed') === 0) {
+        var feedQuery = path.split('?')[1] || '';
+        var sinceMatch = /(?:^|&)since=([^&]*)/.exec(feedQuery);
+        var since = sinceMatch ? decodeURIComponent(sinceMatch[1]) : '';
         var rows = visible();
-        return Promise.resolve({ ok: true, items: rows.map(copy), count: rows.length, server_time: iso(0), read_only: true });
+        if (since) {
+          rows = rows.filter(function (i) {
+            return String(i.created_at || '') > since || String(i.replied_at || '') > since || String(i.updated_at || '') > since;
+          });
+        }
+        return Promise.resolve({ ok: true, items: rows.map(copy), count: rows.length, server_time: iso(0), since: since || null, read_only: true });
       }
       if (path.indexOf('/api/muse-chat/replies') === 0) {
         var done = visible().filter(function (i) { return i.status === 'done'; });
@@ -178,7 +207,8 @@
           images: body.images || [], reply_images: [],
           meeting_id: turns > 1 ? 'mt_' + Date.now() : null,
           topic: topic,
-          turn_index: 1, max_turns: turns, turns_left: Math.max(0, turns - 1)
+          turn_index: 1, max_turns: turns, turns_left: Math.max(0, turns - 1),
+          resolved: false, resolved_at: null, updated_at: null
         };
         feed.push(item);
         return Promise.resolve({ ok: true, item: copy(item) });
@@ -200,6 +230,7 @@
         target.message = String(target.message) + '\n\n> [지윤 님 중간 개입]: ' + text +
           '\n위 지윤 님의 중간 의견을 반드시 반영해 이어서 답해 주세요.';
         target.interjections = (target.interjections || []).concat([jEntry]);
+        target.updated_at = iso(0);
         interjected.push({ text: text, meeting_id: target.meeting_id, id: target.id, images: body.images || [] });
         return Promise.resolve({
           ok: true, meeting_id: target.meeting_id, item: copy(target),
@@ -251,10 +282,38 @@
           i.reply = '[사용자가 회의를 중지했습니다]';
           i.stopped = true;
           i.stopped_at = iso(0);
+          i.updated_at = iso(0);
         });
         return Promise.resolve({
           ok: true, meeting_id: meetingId, stopped: targets.length, stopped_at: iso(0),
           items: targets.map(copy), note: targets.length + '개 항목을 중지했습니다.'
+        });
+      }
+      if (path.indexOf('/api/muse-chat/resolve') === 0 && method === 'POST') {
+        var wantResolved = body.resolved !== false;
+        var resolveTargets = [];
+        if (body.meeting_id) {
+          resolveTargets = feed.filter(function (i) { return i.meeting_id === body.meeting_id; });
+        } else if (body.board) {
+          resolveTargets = collabItems.filter(function (i) { return i.topic === body.board; });
+        } else if (body.ids && body.ids.length) {
+          resolveTargets = feed.filter(function (i) { return body.ids.indexOf(i.id) !== -1; });
+        } else if (body.id) {
+          resolveTargets = feed.filter(function (i) { return i.id === body.id; });
+        }
+        if (!resolveTargets.length) {
+          var missErr = new Error('해당 항목이 없습니다.');
+          missErr.status = 404;
+          return Promise.reject(missErr);
+        }
+        resolveTargets.forEach(function (t) {
+          t.resolved = wantResolved;
+          t.resolved_at = wantResolved ? iso(0) : null;
+          t.updated_at = iso(0);
+        });
+        return Promise.resolve({
+          ok: true, resolved: wantResolved, count: resolveTargets.length,
+          items: resolveTargets.map(copy), resolved_at: wantResolved ? iso(0) : null, resolved_by: 'mock'
         });
       }
       if (path.indexOf('/api/muse-chat/reply') === 0) {
@@ -264,6 +323,7 @@
           target.reply = body.reply;
           if (body.images) target.reply_images = body.images;
           target.replied_at = iso(0);
+          target.updated_at = iso(0);
         }
         return Promise.resolve({ ok: true, item: copy(target), duplicate: false, next: null });
       }

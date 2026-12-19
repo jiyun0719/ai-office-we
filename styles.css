@@ -1210,6 +1210,11 @@ body.lightbox-open { overflow: hidden; }
 #tab-room { flex: 1; min-height: 0; overflow-y: auto; }
 .panel-room { padding: 6px 14px 8px; gap: 4px; }
 .panel-room .transcript { min-height: 60px; padding: 2px 2px 6px; gap: 6px; }
+/* 스크롤 경계에서 글이 뚝 잘린 것처럼 보이지 않게 위·아래를 살짝 흐린다 */
+.panel-room .transcript {
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - 8px), transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0, #000 12px, #000 calc(100% - 8px), transparent 100%);
+}
 .composer-room { gap: 5px; padding-top: 7px; padding-bottom: 7px; }
 .room-filter { gap: 4px; }
 /* 요약을 펼쳐도 입력창을 밀어내지 않게 본문 높이를 묶어 둔다 */

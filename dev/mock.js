@@ -165,7 +165,6 @@
     sent: sent,
     interjected: interjected,
     handle: function (path, opts) {
-      if (path === '/api/agents') return Promise.resolve({ok:true,openai:{enabled:true}});
       opts = opts || {};
       var method = opts.method || 'GET';
       var body = opts.body || {};

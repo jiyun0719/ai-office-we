@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <meta name="theme-color" content="#111111" />
-<title>AI 비서실 · 피클 + 메타 뮤즈 + OpenAI</title>
+<title>AI 비서실 · 피클 + 메타 뮤즈</title>
 <link rel="stylesheet" href="styles.css" />
 <script src="config.js"></script>
 </head>
@@ -41,14 +41,12 @@
     </nav>
 
     <main class="main">
-      <p id="openai-status" class="hint openai-status">OpenAI 연결 확인 중…</p>
       <!-- 탭 1: 비서실 지시 -->
       <section id="tab-desk" class="panel">
         <div class="field-label">대상</div>
         <div class="chips" id="target-chips">
           <button class="chip is-active" data-target="pickle" type="button">피클AI</button>
           <button class="chip" data-target="muse" type="button">메타 뮤즈</button>
-          <button class="chip" data-target="openai" type="button" disabled>OpenAI</button>
         </div>
 
         <form id="desk-form" class="composer">
@@ -139,10 +137,8 @@
             <div class="chips chips-room" id="room-target-chips">
               <button class="chip is-active" data-target="pickle" type="button">피클AI</button>
               <button class="chip" data-target="muse" type="button">메타 뮤즈</button>
-          <button class="chip" data-target="openai" type="button" disabled>OpenAI</button>
             </div>
           </div>
-          <label class="openai-option"><input type="checkbox" data-openai-meeting disabled /> 새 회의에 OpenAI 포함 (뮤즈 → 피클 → OpenAI)</label>
           <div id="interject-row" class="interject-row" hidden>
             <button id="interject-chip" class="interject-chip is-active" type="button" aria-pressed="true"
               title="진행 중인 회의에 중간 의견을 보내요">💬 회의에 끼어들기</button>
@@ -200,8 +196,7 @@
                 <button class="pill" data-turns="20" type="button">20턴</button>
               </div>
             </div>
-            <label class="openai-option"><input type="checkbox" data-openai-meeting disabled /> 새 작업에 OpenAI 포함</label>
-              <textarea id="collab-input" rows="2" maxlength="4000"
+            <textarea id="collab-input" rows="2" maxlength="4000"
               placeholder="무엇을 같이 정리할까요? 예) 부산 맛집 13곳을 영업시간·가격까지 비교해 줘"></textarea>
             <div id="collab-attach" class="attach-chips" hidden></div>
             <div class="composer-foot">

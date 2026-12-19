@@ -1245,10 +1245,3 @@ body.lightbox-open { overflow: hidden; }
   .img-thumb { width: 76px; height: 76px; }
   .bubble .img-thumb { width: 72px; height: 72px; }
 }
-
-/* Third participant */
-.bubble.openai, .author-badge.openai { background:#dceaff; color:#163a64; }
-.openai-option { display:flex; gap:8px; align-items:center; padding:8px 0; font-size:13px; flex-wrap:wrap; }
-.openai-status { padding:8px 12px; line-height:1.6; overflow-wrap:anywhere; }
-.chip:disabled { opacity:.45; cursor:not-allowed; }
-.waiting .ghost-btn { margin-left:8px; }

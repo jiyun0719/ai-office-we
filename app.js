@@ -2961,6 +2961,56 @@
     if (el.geminiBannerSub) el.geminiBannerSub.textContent = n + '건';
   }
 
+  async function copyTextSafe(text) {
+    var ok = false;
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        await navigator.clipboard.writeText(text);
+        ok = true;
+      }
+    } catch (e) { ok = false; }
+    if (!ok) {
+      try {
+        var ta = document.createElement('textarea');
+        ta.value = text;
+        ta.setAttribute('readonly', '');
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        ok = document.execCommand('copy');
+        document.body.removeChild(ta);
+      } catch (e2) { ok = false; }
+    }
+    return ok;
+  }
+
+  function aiCallPromptText(ai, row) {
+    if (ai === 'gemini') return geminiSummaryText();
+    var lines = [
+      '[MGD 통합 개발 관리실 · GPT 호출]',
+      '현재 상태: ' + ((row && row.progress_status) || '대기'),
+    ];
+    if (row && row.call_reason) lines.push('호출 사유: ' + row.call_reason);
+    lines.push('관리실 Google Sheets: https://docs.google.com/spreadsheets/d/1TxKYdLLfowtbUwJJwJugqjm2PffCX7Syu4tb9Glo0gk/edit');
+    lines.push('비서실 V3.0: https://jiyun0719.github.io/ai-office-we/');
+    lines.push('확인 후 관리실 시트(GPT 피드백 / AI 회의실) 또는 비서실에 검수 의견을 남겨 주세요.');
+    return lines.join('\n');
+  }
+
+  function makeCallCopyBtn(ai, row) {
+    var btn = h('button', 'ghost-btn', '📋 호출 메시지 복사');
+    btn.type = 'button';
+    btn.style.marginTop = '6px';
+    btn.style.fontSize = '12px';
+    btn.addEventListener('click', async function () {
+      var ok = await copyTextSafe(aiCallPromptText(ai, row));
+      btn.textContent = ok ? '✓ 복사됐어요' : '복사 실패';
+      setTimeout(function () { btn.textContent = '📋 호출 메시지 복사'; }, 2200);
+    });
+    return btn;
+  }
+
   function renderSyncList() {
     if (!el.syncList) return;
     el.syncList.innerHTML = '';
@@ -2979,6 +3029,9 @@
       li.appendChild(prog);
       if (row.needs_user_call) {
         li.appendChild(h('div', 'sync-call', '⚠️ 수동 호출 필요' + (row.call_reason ? ' · ' + row.call_reason : '')));
+      }
+      if (ai === 'gpt' || ai === 'gemini') {
+        li.appendChild(makeCallCopyBtn(ai, row));
       }
       el.syncList.appendChild(li);
     });
@@ -3327,6 +3380,7 @@
       var when = row.last_synced_at ? ('마지막 동기화 ' + fmtDateTime(row.last_synced_at)) : '마지막 동기화 아직 없음';
       li.appendChild(h('div', 'ai-card-when', when));
       if (row.needs_user_call) li.appendChild(h('div', 'ai-card-call', '⚠️ ' + (row.call_reason || '지윤 님 호출이 필요해요')));
+      if (ai === 'gpt' || ai === 'gemini') li.appendChild(makeCallCopyBtn(ai, row));
       el.dashAiCards.appendChild(li);
     });
 

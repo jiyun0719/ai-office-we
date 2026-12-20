@@ -74,6 +74,34 @@
     }
   ];
 
+  // V3.0·총괄 디렉터 목 데이터: GPT 검수(수정 요청 → 피클 대기), 제미나이 업무(수동 호출·공지), Drive 링크
+  feed.push({
+    id: 'it_mock_v3_1', task_id: 'tk-mgd-001',
+    message: '정산 표 합계에서 부가세가 빠져 있어요. B3 셀 수식 확인 부탁해요.',
+    source: 'pickle', status: 'pending', reply: null,
+    images: [], reply_images: [], files: [], reply_files: [],
+    created_at: iso(8), replied_at: null, acked: false, meeting_id: null, topic: null,
+    turn_index: 1, max_turns: 1, turns_left: 0, resolved: false, updated_at: null,
+    author_ai: 'gpt', target_ai: 'pickle', work_status: 'revision',
+    ref_url: 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz123456/edit#gid=0',
+    execution_mode: 'auto', sync_key: null, needs_user_call: false, final_approved: false,
+    priority: 'urgent', project_id: 'mgd', channel: 'pickle', pinned: false, is_announcement: false,
+    reply_to: null, quoted_text: null, needs_approval: false
+  });
+  feed.push({
+    id: 'it_mock_v3_2', task_id: 'tk-gem-001',
+    message: '제미나이로 정산 시트 수식 검토 맡겨 주세요. 결과는 Drive 링크로 받아요.',
+    source: 'gemini', status: 'pending', reply: null,
+    images: [IMG_A], reply_images: [], files: [], reply_files: [],
+    created_at: iso(5), replied_at: null, acked: false, meeting_id: null, topic: null,
+    turn_index: 1, max_turns: 1, turns_left: 0, resolved: false, updated_at: null,
+    author_ai: 'gpt', target_ai: 'gemini', work_status: 'request',
+    ref_url: 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz123456/edit#gid=0',
+    execution_mode: 'manual_call', sync_key: 'sk-mock-001', needs_user_call: true, final_approved: false,
+    priority: 'normal', project_id: 'ai-office', channel: 'gemini', pinned: true, is_announcement: true,
+    reply_to: null, quoted_text: null, needs_approval: false
+  });
+
   function copy(item) { return JSON.parse(JSON.stringify(item)); }
 
   // ?no=meeting 이면 회의 항목 없이(직전 회의 없음 상태 확인용) 응답한다.
@@ -82,6 +110,7 @@
     return noMeetings ? feed.filter(function (i) { return !i.meeting_id; }) : feed;
   }
   var sent = [];
+  var mockAudits = [];
   var interjected = [];  // /api/muse-chat/interject 로 들어온 끼어들기(qa_web.py가 검사)
 
   /* ---------------------------------------------------------------- 협업 게시판 목 데이터 */
@@ -197,20 +226,40 @@
           message: String(body.message), topic: topic, meeting_turns: turns,
           source: body.source || null, at: iso(0), images: body.images || []
         });
+        var targetAi = body.target_ai ? String(body.target_ai) : null;
+        var authorAi = body.author_ai ? String(body.author_ai) : 'jiyun';
+        var structured = Boolean(authorAi !== 'jiyun' || targetAi || body.work_status || body.ref_url || body.task_id || body.sync_key);
+        var mockSource = turns > 1 ? 'agent-room'
+          : (targetAi === 'pickle' ? 'pickle' : targetAi === 'muse' ? 'web' : (targetAi || body.source || 'web'));
+        var pendingLike = Boolean(turns > 1 || targetAi === 'pickle' || targetAi === 'muse' || targetAi === 'gpt' || targetAi === 'gemini');
         var item = {
           id: 'it_mock_' + Date.now() + '_' + sent.length,
+          task_id: body.task_id || (structured ? 'tk-' + String(Date.now()).slice(-6) : null),
           message: turns > 1
             ? '[자동 회의 1/' + turns + '] 주제: ' + topic + '\n\n' + body.message + '\n\n역할: 기획·아이디어·카피'
             : body.message,
-          source: turns > 1 ? 'agent-room' : (body.source || 'web'),
-          status: 'pending', reply: null, created_at: iso(0), replied_at: null, acked: false,
-          images: body.images || [], reply_images: [],
+          source: mockSource,
+          status: pendingLike ? 'pending' : 'done', reply: null, created_at: iso(0), replied_at: null, acked: false,
+          images: body.images || [], reply_images: [], files: body.files || [], reply_files: [],
           meeting_id: turns > 1 ? 'mt_' + Date.now() : null,
           topic: topic,
           turn_index: 1, max_turns: turns, turns_left: Math.max(0, turns - 1),
-          resolved: false, resolved_at: null, updated_at: null
+          resolved: false, resolved_at: null, updated_at: null,
+          author_ai: authorAi, target_ai: targetAi,
+          work_status: body.work_status || (structured ? 'request' : null),
+          ref_url: body.ref_url || null,
+          execution_mode: body.execution_mode || ((targetAi === 'gemini' || targetAi === 'gpt') ? 'manual_call' : 'auto'),
+          sync_key: body.sync_key || null,
+          needs_user_call: Boolean(targetAi === 'gemini'),
+          final_approved: false,
+          priority: body.priority || 'normal', project_id: body.project_id || 'all',
+          channel: body.channel || 'all', pinned: Boolean(body.pinned), is_announcement: Boolean(body.is_announcement),
+          reply_to: body.reply_to || null, quoted_text: body.quoted_text || null,
+          purpose: body.purpose || null, participants: body.participants || null,
+          pause_for_approval: Boolean(body.pause_for_approval), needs_approval: false
         };
         feed.push(item);
+        mockAudits.unshift({ at: iso(0), actor: 'jiyun07199@gmail.com', action: 'create', task_id: item.task_id, item_id: item.id, from_status: null, to_status: item.work_status, note: null });
         return Promise.resolve({ ok: true, item: copy(item) });
       }
       if (path.indexOf('/api/muse-chat/interject') === 0 && method === 'POST') {
@@ -330,6 +379,90 @@
       if (path.indexOf('/api/muse-chat/signal') === 0) {
         var p = feed.filter(function (i) { return i.status === 'pending'; });
         return Promise.resolve({ ok: true, has_pending: p.length > 0, pending: p.length });
+      }
+      if (path.indexOf('/api/muse-chat/status') === 0 && method === 'POST') {
+        var st = feed.filter(function (i) { return i.id === body.id; })[0];
+        if (!st) return Promise.reject(new Error('해당 id의 항목이 없습니다.'));
+        Object.keys(body).forEach(function (k) { if (k !== 'id') st[k] = body[k]; });
+        if (body.work_status) st.needs_user_call = Boolean(st.target_ai === 'gemini' || st.work_status === 'revision');
+        st.updated_at = iso(0);
+        mockAudits.unshift({ at: iso(0), actor: 'jiyun07199@gmail.com', action: body.pinned !== undefined ? (body.pinned ? 'pin' : 'unpin') : 'status_change', task_id: st.task_id, item_id: st.id, from_status: null, to_status: st.work_status || null, note: null });
+        return Promise.resolve({ ok: true, item: copy(st), updated: Object.keys(body), updated_by: 'jiyun07199@gmail.com' });
+      }
+      if (path.indexOf('/api/muse-chat/approve') === 0 && method === 'POST') {
+        var ap = feed.filter(function (i) { return i.id === body.id; })[0];
+        if (!ap) return Promise.reject(new Error('해당 id의 항목이 없습니다.'));
+        ap.final_approved = Boolean(body.approved);
+        ap.work_status = body.approved ? 'approved' : 'revision';
+        ap.needs_approval = false;
+        ap.needs_user_call = !body.approved;
+        ap.updated_at = iso(0);
+        mockAudits.unshift({ at: iso(0), actor: 'jiyun07199@gmail.com', action: body.approved ? 'approve' : 'reject', task_id: ap.task_id, item_id: ap.id, from_status: null, to_status: ap.work_status, note: body.note || null });
+        return Promise.resolve({ ok: true, item: copy(ap), final_approved: Boolean(body.approved) });
+      }
+      if (path.indexOf('/api/muse-chat/emergency-stop') === 0 && method === 'POST') {
+        var stopTargets = feed.filter(function (i) { return i.status === 'pending'; });
+        stopTargets.forEach(function (i) { i.status = 'done'; i.stopped = true; i.turns_left = 0; i.reply = '[긴급 중지]'; i.replied_at = iso(0); });
+        mockAudits.unshift({ at: iso(0), actor: 'jiyun07199@gmail.com', action: 'emergency_stop', task_id: null, item_id: null, from_status: null, to_status: null, note: '긴급 중지: ' + stopTargets.length + '건' });
+        return Promise.resolve({ ok: true, stopped: stopTargets.length, items: stopTargets.map(copy), note: '긴급 중지: ' + stopTargets.length + '개 항목을 멈췄습니다.' });
+      }
+      if (path.indexOf('/api/audit-logs') === 0) {
+        var m = /(?:^|&)limit=(\d+)/.exec(path.split('?')[1] || '');
+        var lim = m ? Number(m[1]) : 50;
+        return Promise.resolve({ ok: true, logs: mockAudits.slice(0, lim).map(copy), count: mockAudits.length, server_time: iso(0) });
+      }
+      if (path.indexOf('/api/usage') === 0) {
+        var vis = visible();
+        var today = iso(0).slice(0, 10);
+        return Promise.resolve({
+          ok: true, server_time: iso(0), today: today,
+          items_total: vis.length, items_today: vis.filter(function (i) { return String(i.created_at || '').slice(0, 10) === today; }).length,
+          pending: vis.filter(function (i) { return i.status === 'pending'; }).length,
+          replies_total: vis.filter(function (i) { return i.status === 'done' && i.reply; }).length,
+          replies_today: vis.filter(function (i) { return i.status === 'done' && i.reply && String(i.replied_at || '').slice(0, 10) === today; }).length,
+          meeting_turns_total: vis.filter(function (i) { return i.meeting_id; }).length,
+          meeting_turns_today: vis.filter(function (i) { return i.meeting_id && String(i.created_at || '').slice(0, 10) === today; }).length,
+          meetings_total: 1, collab_items: collabItems.length, boards: collabBoardsNow().length,
+          gemini_tasks: vis.filter(function (i) { return i.target_ai === 'gemini'; }).length,
+          gemini_needs_user_call: vis.filter(function (i) { return i.target_ai === 'gemini' && i.needs_user_call && !i.resolved; }).length,
+          reviews: vis.filter(function (i) { return i.work_status === 'review' || i.work_status === 'revision'; }).length,
+          approved: vis.filter(function (i) { return i.final_approved; }).length,
+          sync_count_total: 6, sync_count_today: 3, gist_backup: false,
+          paid_api_calls: 0, paid_api_cost_krw: 0,
+          credits_note: '이 릴레이는 OpenAI·Gemini 유료 API를 부르지 않아 API 과금 0원이에요. GPT·제미나이·피클의 외부 구독 크레딧은 각 웹에서 확인해야 해요(서버가 추정하지 않아요).'
+        });
+      }
+      if (path.indexOf('/api/sync-status') === 0) {
+        var ais = {
+          pickle: { ai: 'pickle', execution_mode: 'auto', progress_status: '대기 1건 처리 중', last_synced_at: iso(2), needs_user_call: false, call_reason: null, key_configured: true, updated_at: iso(2), sync_count: 3 },
+          muse: { ai: 'muse', execution_mode: 'auto', progress_status: '새 글 없음', last_synced_at: iso(4), needs_user_call: false, call_reason: null, key_configured: true, updated_at: iso(4), sync_count: 2 },
+          gpt: { ai: 'gpt', execution_mode: 'manual_call', progress_status: '수정 요청 1건 등록됨', last_synced_at: iso(8), needs_user_call: false, call_reason: null, key_configured: true, updated_at: iso(8), sync_count: 1 },
+          gemini: { ai: 'gemini', execution_mode: 'manual_call', progress_status: '시트 동기화 대기', last_synced_at: iso(5), needs_user_call: true, call_reason: 'tk-gem-001 정산 시트 검토', key_configured: false, updated_at: iso(5), sync_count: 0 }
+        };
+        if (method === 'POST') {
+          var t = ais[body.ai] || (ais[body.ai] = { ai: body.ai, sync_count: 0 });
+          Object.keys(body).forEach(function (k) { if (k !== 'ai') t[k] = body[k]; });
+          t.last_synced_at = body.last_synced_at || iso(0);
+          t.sync_count = (t.sync_count || 0) + 1;
+          return Promise.resolve({ ok: true, status: copy(t), updated: Object.keys(body) });
+        }
+        return Promise.resolve({ ok: true, ais: ais, server_time: iso(0) });
+      }
+      if (path.indexOf('/api/gemini/tasks') === 0) {
+        var gRows = visible().filter(function (i) { return i.target_ai === 'gemini' || i.source === 'gemini'; });
+        var packet = gRows.map(function (i) {
+          return {
+            id: i.id, task_id: i.task_id || null, meeting_id: i.meeting_id || null, sync_key: i.sync_key || null,
+            title: String(i.message || '').split('\n')[0].slice(0, 80), summary: String(i.reply || i.message || '').slice(0, 200),
+            message: i.message, reply: i.reply || null, author_ai: i.author_ai || 'jiyun', author_label: null,
+            target_ai: 'gemini', work_status: i.work_status || 'request', work_status_label: null,
+            execution_mode: i.execution_mode || 'manual_call', needs_user_call: Boolean(i.needs_user_call),
+            ref_url: i.ref_url || null, final_approved: Boolean(i.final_approved), approval_note: i.approval_note || null,
+            topic: i.topic || null, channel: i.channel || 'all', project_id: i.project_id || 'all', priority: i.priority || 'normal',
+            resolved: Boolean(i.resolved), images: i.images || [], created_at: i.created_at, updated_at: i.updated_at || i.created_at
+          };
+        });
+        return Promise.resolve({ ok: true, tasks: packet, count: packet.length, needs_user_call: packet.filter(function (t) { return t.needs_user_call && !t.resolved; }).length, server_time: iso(0) });
       }
       return Promise.reject(new Error('목 API에 없는 경로: ' + path));
     }

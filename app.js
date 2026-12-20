@@ -83,7 +83,16 @@
     driveItems: [],
     driveOpenId: null,
     files: { desk: [], room: [], collab: [], review: [] },
-    filesLoading: { desk: false, room: false, collab: false, review: false }
+    filesLoading: { desk: false, room: false, collab: false, review: false },
+    /* 모바일 UI (2026-12-21): 하단 5탭 · 채팅방 목록/전체화면 대화 */
+    mobile: {
+      room: null,          // null = 채팅방 목록, 'all'|'pickle'|'muse'|'gpt'|'gemini' = 대화창
+      sheetOpen: false,    // + 액션 시트
+      filterOpen: false,   // 채팅방 목록 접기·펼치기 필터
+      roomFilterOpen: false,
+      chatQuery: ''        // 채팅방 검색어
+    },
+    roomSyncedAt: null
   };
 
   var el = {};
@@ -232,7 +241,58 @@
     el.alertReview = $('alert-review-n');
     el.alertApproval = $('alert-approval-n');
     el.alertCall = $('alert-call-n');
+    el.mSumm = $('m-summaries');
+    el.mAlertUnacked = $('m-alert-unacked-n');
+    el.mAlertReview = $('m-alert-review-n');
+    el.mAlertApproval = $('m-alert-approval-n');
+    el.mAlertCall = $('m-alert-call-n');
     el.collabToReview = $('collab-to-review');
+    /* 모바일 UI (2026-12-21) */
+    el.mchatList = $('mchat-list');
+    el.mchatRooms = $('mchat-rooms');
+    el.mchatSearch = $('mchat-search');
+    el.mchatEmpty = $('mchat-empty');
+    el.mchatFilterToggle = $('mchat-filter-toggle');
+    el.mchatFilter = $('mchat-filter');
+    el.mchatFilterSummary = $('mchat-filter-summary');
+    el.mchatCats = $('mchat-cats');
+    el.mchatPending = $('mchat-pending');
+    el.mchatSync = $('mchat-sync');
+    el.mchatRefresh = $('mchat-refresh');
+    el.mtabbar = $('mtabbar');
+    el.mtabBtns = Array.prototype.slice.call(document.querySelectorAll('.mtab'));
+    el.mtabChatBadge = $('mtab-chat-badge');
+    el.mtabApprovalBadge = $('mtab-approval-badge');
+    el.mchatHead = $('mchat-head');
+    el.mchatBack = $('mchat-back');
+    el.mchatTitle = $('mchat-title');
+    el.mchatStatus = $('mchat-status');
+    el.mroomFilterToggle = $('mroom-filter-toggle');
+    el.roomFilter = $('room-filter');
+    el.roomExtras = $('room-extras');
+    el.roomPlus = $('room-plus');
+    el.sheetClose = $('sheet-close');
+    el.sheetReview = $('sheet-review');
+    el.sheetCallCopy = $('sheet-call-copy');
+    el.sheetBackdrop = $('sheet-backdrop');
+    el.panelApproval = $('tab-approval');
+    el.mApprovalList = $('m-approval-list');
+    el.mApprovalEmpty = $('m-approval-empty');
+    el.mApprovalCount = $('m-approval-count');
+    el.mApprovalRefresh = $('m-approval-refresh');
+    el.panelMore = $('tab-more');
+    el.moreMenu = document.querySelector('.more-menu');
+    el.moreUserName = $('more-user-name');
+    el.moreUserEmail = $('more-user-email');
+    el.moreGeminiBadge = $('more-gemini-badge');
+    el.mLogout = $('m-logout');
+    el.mgeminiBack = $('mgemini-back');
+  }
+
+  /* ------------------------------------------------------------------ 모바일 도우미 */
+  function isMobileViewport() {
+    try { return window.matchMedia('(max-width: 959px)').matches; }
+    catch (e) { return (window.innerWidth || 1024) < 960; }
   }
 
   /* ------------------------------------------------------------------ 유틸 */
@@ -946,27 +1006,139 @@
     state.tab = tab;
     el.tabs.forEach(function (btn) { btn.classList.toggle('is-active', btn.dataset.tab === tab); });
     el.panelDesk.hidden = tab !== 'dashboard';
-    el.panelRoom.hidden = tab !== 'room';
     el.panelCollab.hidden = tab !== 'collab';
     if (el.panelGemini) el.panelGemini.hidden = tab !== 'gemini';
-    // 협업 게시판은 PC에서 2단, 채팅방·제미나이 업무는 PC에서 조금 넓게 보여 준다.
+    if (el.panelApproval) el.panelApproval.hidden = tab !== 'approval';
+    if (el.panelMore) el.panelMore.hidden = tab !== 'more';
+    // 협업 게시판은 PC에서 2단, 채팅방·제미나이는 PC에서 조금 넓게 보여 준다.
     if (el.phone) {
       el.phone.classList.toggle('is-wide', tab === 'collab');
       el.phone.classList.toggle('is-room', tab === 'room');
       el.phone.classList.toggle('is-gemini', tab === 'gemini');
     }
+    syncMobileChatView();
+    syncMobileTabbar();
     if (tab === 'dashboard') {
       if (!silent) { pollDesk(); refreshDashboard(); }
     } else if (tab === 'room') {
-      clearUnread();
+      if (isMobileViewport()) {
+        if (state.mobile.room) { clearUnreadChannel(state.mobile.room); renderChatHeader(); }
+        else renderChatList();
+      } else {
+        clearUnread();
+      }
       if (!silent) refreshRoom();
-      scrollRoomToEnd();
+      if (!isMobileViewport() || state.mobile.room) scrollRoomToEnd();
     } else if (tab === 'gemini') {
       refreshGemini();
+    } else if (tab === 'approval') {
+      if (!silent) refreshDashboard();
+      renderDashboard();
+    } else if (tab === 'more') {
+      renderMorePanel();
     } else {
       if (!silent) refreshCollab();
     }
     updateUnreadUi();
+  }
+
+  /* --------------------------------------------------- 모바일 탭·채팅방 전환 */
+  function syncMobileChatView() {
+    var mobile = isMobileViewport();
+    var inRoomTab = state.tab === 'room';
+    var roomOpen = Boolean(state.mobile.room);
+    var showList = mobile && inRoomTab && !roomOpen;
+    if (el.mchatList) el.mchatList.hidden = !showList;
+    if (el.panelRoom) {
+      el.panelRoom.hidden = mobile ? (!inRoomTab || showList) : !inRoomTab;
+    }
+    if (el.app) el.app.classList.toggle('mchat-open', mobile && inRoomTab && roomOpen);
+    if (el.mchatHead) el.mchatHead.hidden = !(mobile && inRoomTab && roomOpen);
+    if (showList) renderChatList();
+    if (mobile) {
+      if (inRoomTab && roomOpen) renderChatHeader();
+      syncMobileTabbar();
+    }
+  }
+
+  function syncMobileTabbar() {
+    if (!el.mtabBtns || !el.mtabBtns.length) return;
+    var active = 'home';
+    if (state.tab === 'room') active = 'chat';
+    else if (state.tab === 'collab') active = 'work';
+    else if (state.tab === 'approval') active = 'approval';
+    else if (state.tab === 'more' || state.tab === 'gemini') active = 'more';
+    el.mtabBtns.forEach(function (b) {
+      var on = b.dataset.mtab === active;
+      b.classList.toggle('is-active', on);
+      b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+  }
+
+  function switchMobileTab(mtab) {
+    closeMobileSheet();
+    if (mtab === 'home') {
+      state.mobile.room = null;
+      switchTab('dashboard');
+    } else if (mtab === 'chat') {
+      state.mobile.room = null;      // 채팅 탭 기본 화면은 항상 채팅방 목록
+      switchTab('room');
+    } else if (mtab === 'work') {
+      state.mobile.room = null;
+      switchTab('collab');
+    } else if (mtab === 'approval') {
+      state.mobile.room = null;
+      switchTab('approval');
+    } else if (mtab === 'more') {
+      state.mobile.room = null;
+      switchTab('more');
+      renderMorePanel();
+    }
+  }
+
+  function openMobileRoom(channel) {
+    var ch = ['all', 'pickle', 'muse', 'gpt', 'gemini'].indexOf(channel) !== -1 ? channel : 'all';
+    state.mobile.room = ch;
+    closeMobileSheet();
+    setChannel(ch);
+    switchTab('room');
+    scrollRoomToEnd();
+  }
+
+  function closeMobileRoom() {
+    if (!isMobileViewport()) return;
+    state.mobile.room = null;
+    closeMobileSheet();
+    switchTab('room');
+  }
+
+  function openMobileGemini() {
+    closeMobileSheet();
+    state.mobile.room = null;
+    switchTab('gemini');
+    refreshGemini();
+  }
+
+  function renderMorePanel() {
+    if (el.moreUserName) el.moreUserName.textContent = whoLabel(state.user) || '김지윤 · 총괄 디렉터';
+    if (el.moreUserEmail) el.moreUserEmail.textContent = (state.user && state.user.email) || '';
+    var gn = Number(state.geminiNeeds || 0);
+    if (el.moreGeminiBadge) {
+      el.moreGeminiBadge.hidden = gn <= 0;
+      el.moreGeminiBadge.textContent = String(gn);
+    }
+  }
+
+  /* --------------------------------------------------- + 액션 시트 (모바일 입력창) */
+  function setMobileSheet(open) {
+    state.mobile.sheetOpen = Boolean(open);
+    if (el.roomForm) el.roomForm.classList.toggle('is-sheet-open', state.mobile.sheetOpen);
+    if (el.roomPlus) el.roomPlus.setAttribute('aria-expanded', state.mobile.sheetOpen ? 'true' : 'false');
+    if (el.sheetBackdrop) el.sheetBackdrop.hidden = !state.mobile.sheetOpen;
+  }
+
+  function closeMobileSheet() {
+    if (state.mobile.sheetOpen) setMobileSheet(false);
   }
 
   /* ------------------------------------------------------------------ 설정 반영 */
@@ -1686,6 +1858,11 @@
       el.roomPendingOnly.setAttribute('aria-pressed', state.roomPendingOnly ? 'true' : 'false');
       el.roomPendingOnly.textContent = '대기중만 보기 ' + (counts.pending || 0);
     }
+    if (el.mchatPending) el.mchatPending.textContent = '대기중만 보기 ' + (counts.pending || 0);
+    if (el.mroomFilterToggle) {
+      el.mroomFilterToggle.textContent = (roomFilterActive() || state.mobile.roomFilterOpen) ? '필터 닫기' : '필터';
+    }
+    syncChatFilterUi();
   }
 
   /* ------------------------------------------------------------------ 상단 고정 요약: 현재 합의 · 남은 할 일 */
@@ -1817,6 +1994,49 @@
     return '조건에 맞는 안건이 없어요.';
   }
 
+  // 스레드 카드의 모양을 결정하는 모든 요소를 하나의 서명으로 묶는다(바뀐 카드만 다시 그리기 위해).
+  function threadCardSig(t) {
+    return [
+      t.key, t.status, isThreadOpen(t) ? 1 : 0, state.roomPinned === t.key ? 1 : 0,
+      state.roomResolving[t.key] ? 1 : 0, t.title
+    ].concat(t.items.map(function (i) {
+      return [i.id, itemSig(i), i.pinned ? 1 : 0, i.is_announcement ? 1 : 0, i.work_status || '',
+        i.final_approved ? 1 : 0, i.task_id || '', i.priority || '', i.reply_to || '',
+        i.decision_summary || '', (i.action_items || []).length, i.needs_approval ? 1 : 0,
+        i.target_ai || '', i.author_ai || '', i.topic || '', i.ref_url || '',
+        String(i.message || '').length, String(i.reply || '').length, String(i.quoted_text || '').length,
+        (i.images || []).length, (i.files || []).length, (i.reply_images || []).length,
+        (i.reply_files || []).length, (i.interjections || []).length
+      ].join('~');
+    })).join('|');
+  }
+
+  // 키 기반 증분 갱신: 서명이 같은 카드는 기존 DOM 노드를 그대로 두고, 바뀐 카드만 새로 만든다.
+  // → 폴링으로 새 글이 와도 화면 전체가 다시 그려지지 않아 깜박임이 없고, 스크롤 위치도 유지된다.
+  function syncTranscriptNodes(desired) {
+    if (!el.transcript) return;
+    var pool = {};
+    Array.prototype.forEach.call(el.transcript.children, function (ch) {
+      if (ch.dataset && ch.dataset.roomKey) pool[ch.dataset.roomKey] = ch;
+    });
+    desired.forEach(function (d, idx) {
+      var node = pool[d.key];
+      if (!node || node.dataset.sig !== d.sig) {
+        node = d.build();
+        node.dataset.roomKey = d.key;
+        node.dataset.sig = d.sig;
+      }
+      var at = el.transcript.children[idx] || null;
+      if (at === node) return;
+      if (node.parentNode === el.transcript) el.transcript.insertBefore(node, at);
+      else if (at) el.transcript.insertBefore(node, at);
+      else el.transcript.appendChild(node);
+    });
+    while (el.transcript.children.length > desired.length) {
+      el.transcript.removeChild(el.transcript.lastChild);
+    }
+  }
+
   function renderRoom() {
     var threads = buildThreads(state.feed);
     var counts = catCounts(threads);
@@ -1825,40 +2045,53 @@
     renderDashboard();
     var shown = filteredThreads(threads);
     var stick = nearBottom();
+    var prevTop = el.transcript ? el.transcript.scrollTop : 0;
     var hidden = 0;
     if (state.tidy && shown.length > TIDY_KEEP) {
       hidden = shown.length - TIDY_KEEP;
       shown = shown.slice(-TIDY_KEEP);
     }
-    el.transcript.innerHTML = '';
     updateStopBar();
     updateUnreadUi();
+    var desired = [];
     // 상단 고정(📌) · 전체 공지(📢) 띠
     var pinnedItems = (state.feed || []).filter(function (i) {
       return (i.pinned === true || i.is_announcement === true) && projectMatch(i) && channelMatchesItem(i);
     }).slice(-3);
     if (pinnedItems.length) {
-      var strip = h('div', 'pinned-strip');
-      pinnedItems.forEach(function (it) {
-        var row = h('button', 'pinned-strip-row');
-        row.type = 'button';
-        row.dataset.openItem = it.id;
-        row.appendChild(h('span', 'extra-badge ' + (it.is_announcement ? 'is-announce' : 'is-pinned'), it.is_announcement ? '📢 공지' : '📌 고정'));
-        row.appendChild(h('span', 'pinned-strip-text', summarize(oneLine(stripRoleHints(String(it.message || ''))), 70)));
-        strip.appendChild(row);
+      var stripSig = pinnedItems.map(function (it) {
+        return it.id + ':' + itemSig(it) + ':' + (it.is_announcement ? 1 : 0) + ':' + String(it.message || '').length;
+      }).join('|');
+      desired.push({
+        key: 'pinned-strip', sig: stripSig, build: function () {
+          var strip = h('div', 'pinned-strip');
+          pinnedItems.forEach(function (it) {
+            var row = h('button', 'pinned-strip-row');
+            row.type = 'button';
+            row.dataset.openItem = it.id;
+            row.appendChild(h('span', 'extra-badge ' + (it.is_announcement ? 'is-announce' : 'is-pinned'), it.is_announcement ? '📢 공지' : '📌 고정'));
+            row.appendChild(h('span', 'pinned-strip-text', summarize(oneLine(stripRoleHints(String(it.message || ''))), 70)));
+            strip.appendChild(row);
+          });
+          return strip;
+        }
       });
-      el.transcript.appendChild(strip);
     }
     if (!shown.length) {
-      el.transcript.appendChild(h('p', 'empty', emptyRoomText(threads.length)));
-      syncInterjectUi();
-      return;
+      var emptyText = emptyRoomText(threads.length);
+      desired.push({ key: 'empty', sig: emptyText, build: function () { return h('p', 'empty', emptyText); } });
+    } else {
+      if (hidden > 0) {
+        var tidyText = '이전 대화 ' + hidden + '개 접힘 · 되돌리기로 복구';
+        desired.push({ key: 'tidy-divider', sig: tidyText, build: function () { return h('div', 'tidy-divider', tidyText); } });
+      }
+      shown.forEach(function (t) {
+        desired.push({ key: 't:' + t.key, sig: threadCardSig(t), build: function () { return threadCard(t); } });
+      });
     }
-    if (hidden > 0) {
-      el.transcript.appendChild(h('div', 'tidy-divider', '이전 대화 ' + hidden + '개 접힘 · 되돌리기로 복구'));
-    }
-    shown.forEach(function (t) { el.transcript.appendChild(threadCard(t)); });
+    syncTranscriptNodes(desired);
     if (stick) scrollRoomToEnd();
+    else setTranscriptScroll(prevTop);
     syncInterjectUi();
   }
 
@@ -1867,7 +2100,7 @@
     var top = el.transcript ? el.transcript.scrollTop : 0;
     var stick = nearBottom();
     renderRoom();
-    if (!stick && el.transcript) el.transcript.scrollTop = top;
+    if (!stick && el.transcript) setTranscriptScroll(top);
   }
 
   /* ------------------------------------------------------------------ 해결됨 · 고정 · 이동 */
@@ -1971,15 +2204,46 @@
     state.unread = kept;
   }
 
+  function feedItemById(id) {
+    return (state.feed || []).filter(function (i) { return i.id === id; })[0] || null;
+  }
+
   function markUnread(ids) {
     if (!ids || !ids.length) return;
-    if (state.tab === 'room' && nearBottom()) return;   // 보고 있으면 바로 반영
-    ids.forEach(function (id) { state.unread[id] = true; });
+    var targets = ids;
+    if (isMobileViewport()) {
+      if (state.tab === 'room' && state.mobile.room) {
+        // 대화창을 보고 있으면: 다른 방 글은 배지로, 지금 방 글은 위로 스크롤해 읽는 중일 때만 배지로 센다.
+        var bottom = nearBottom();
+        var room = state.mobile.room;
+        targets = ids.filter(function (id) {
+          var it = feedItemById(id);
+          if (!it) return true;
+          if (channelOf(it) !== room) return true;
+          return !bottom;
+        });
+      }
+      // 모바일 채팅방 목록을 보고 있으면 모든 방 새 글을 배지로 센다.
+    } else if (state.tab === 'room' && nearBottom()) {
+      return;   // 보고 있으면 바로 반영
+    }
+    if (!targets.length) return;
+    targets.forEach(function (id) { state.unread[id] = true; });
     updateUnreadUi();
+    if (isMobileViewport() && state.tab === 'room' && !state.mobile.room) renderChatList();
   }
 
   function clearUnread() {
     if (unreadCount()) state.unread = {};
+    updateUnreadUi();
+  }
+
+  function clearUnreadChannel(ch) {
+    if (!unreadCount()) return;
+    Object.keys(state.unread).forEach(function (id) {
+      var it = feedItemById(id);
+      if (it && channelOf(it) === ch) delete state.unread[id];
+    });
     updateUnreadUi();
   }
 
@@ -1991,10 +2255,196 @@
       var roomTab = (el.tabs || []).filter(function (b) { return b.dataset.tab === 'room'; })[0];
       if (roomTab) roomTab.setAttribute('aria-label', n ? '에이전트 채팅방 · 새 글 ' + n + '개' : '에이전트 채팅방');
     }
+    if (el.mtabChatBadge) {
+      el.mtabChatBadge.hidden = n === 0;
+      el.mtabChatBadge.textContent = String(n);
+    }
     if (el.roomUnread) {
-      el.roomUnread.hidden = n === 0 || state.tab !== 'room';
+      var listShowing = isMobileViewport() && state.tab === 'room' && !state.mobile.room;
+      el.roomUnread.hidden = n === 0 || state.tab !== 'room' || listShowing;
       el.roomUnread.textContent = '새 글 ' + n + '개 · 보기';
     }
+  }
+
+  /* --------------------------------------------------- 모바일 채팅방 목록 */
+  var MOBILE_ROOMS = [
+    { ch: 'all', name: '전체 회의실' },
+    { ch: 'pickle', name: '피클' },
+    { ch: 'muse', name: '뮤즈' },
+    { ch: 'gpt', name: 'GPT' },
+    { ch: 'gemini', name: '제미나이' }
+  ];
+
+  function robotIconSvg() {
+    return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'
+      + '<rect x="4" y="7" width="16" height="12" rx="4"></rect><path d="M12 4v3"></path>'
+      + '<circle cx="9" cy="13" r="1.2" fill="currentColor" stroke="none"></circle>'
+      + '<circle cx="15" cy="13" r="1.2" fill="currentColor" stroke="none"></circle>'
+      + '<path d="M9.5 16.5h5"></path></svg>';
+  }
+
+  function roomFilterActive() {
+    return state.roomCat !== 'all' || state.roomPendingOnly;
+  }
+
+  // 채팅방(ch)에 들어가는 항목 중 가장 최근 글
+  function roomLastItem(ch) {
+    var best = null;
+    var bestAt = '';
+    (state.feed || []).forEach(function (i) {
+      if (channelOf(i) !== ch) return;
+      var at = String(i.updated_at || i.replied_at || i.created_at || '');
+      if (!best || at >= bestAt) { best = i; bestAt = at; }
+    });
+    return best;
+  }
+
+  function roomUnreadCount(ch) {
+    var n = 0;
+    Object.keys(state.unread || {}).forEach(function (id) {
+      var it = feedItemById(id);
+      if (it && channelOf(it) === ch) n += 1;
+    });
+    return n;
+  }
+
+  function roomPreviewText(ch, last) {
+    if (!last) {
+      if (ch === 'all') return '전체 AI 협업 및 공지';
+      var sync = (state.syncAis || {})[ch];
+      if (sync && sync.progress_status) return String(sync.progress_status) + (sync.needs_user_call ? ' · 수동 호출 필요' : '');
+      return '아직 대화가 없어요';
+    }
+    var raw;
+    if (last.reply && !last.stopped) {
+      raw = speaker(last.source).name + ' · ' + summarize(oneLine(stripRoleHints(String(last.reply))), 54);
+    } else {
+      var author = itemAuthor(last);
+      var body = String(last.message || '');
+      var hd = parseHeader(body);
+      if (hd && hd.body) body = hd.body;
+      body = stripResumeContext(stripRoleHints(body));
+      raw = (author === 'jiyun' ? '나' : (AI_LABEL[author] || author)) + ' · ' + summarize(oneLine(body), 54);
+    }
+    if (last.status === 'pending' && !last.stopped) raw = '⏳ ' + raw;
+    return raw;
+  }
+
+  // 채팅방 목록 필터(주제·대기중만)가 켜져 있으면 그 조건에 맞는 스레드가 있는 방만 보여 준다.
+  function roomThreadsFor(ch, applyFilters) {
+    var threads = buildThreads(state.feed);
+    return threads.filter(function (t) {
+      if (!t.items.some(function (i) { return channelOf(i) === ch; })) return false;
+      if (!applyFilters) return true;
+      if (state.roomCat !== 'all' && t.cat !== state.roomCat) return false;
+      if (state.roomPendingOnly && t.status !== 'pending') return false;
+      return true;
+    });
+  }
+
+  function roomMatchingPreview(ch) {
+    var threads = roomThreadsFor(ch, true);
+    if (!threads.length) return null;
+    var t = threads[threads.length - 1];
+    var last = t.items[t.items.length - 1];
+    return { last: last, at: t.lastAt || String(last.updated_at || last.replied_at || last.created_at || ''), preview: threadPreview(t) };
+  }
+
+  function syncChatFilterUi() {
+    if (el.mchatCats) {
+      Array.prototype.forEach.call(el.mchatCats.children, function (btn) {
+        var on = (btn.dataset.cat || 'all') === state.roomCat;
+        btn.classList.toggle('is-active', on);
+        btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      });
+    }
+    if (el.mchatPending) {
+      el.mchatPending.classList.toggle('is-active', state.roomPendingOnly);
+      el.mchatPending.setAttribute('aria-pressed', state.roomPendingOnly ? 'true' : 'false');
+    }
+    var parts = [CAT_LABEL[state.roomCat] || '전체'];
+    if (state.roomPendingOnly) parts.push('대기중만');
+    if (state.mobile.chatQuery && state.mobile.chatQuery.trim()) parts.push('"' + state.mobile.chatQuery.trim() + '"');
+    if (el.mchatFilterSummary) el.mchatFilterSummary.textContent = parts.join(' · ');
+    if (el.mchatFilterToggle) {
+      el.mchatFilterToggle.setAttribute('aria-expanded', state.mobile.filterOpen ? 'true' : 'false');
+      el.mchatFilterToggle.textContent = state.mobile.filterOpen ? '필터 닫기' : '필터';
+    }
+    if (el.mchatFilter) el.mchatFilter.hidden = !state.mobile.filterOpen;
+  }
+
+  function renderChatList() {
+    if (!el.mchatRooms) return;
+    var q = String(state.mobile.chatQuery || '').trim().toLowerCase();
+    var words = q ? q.split(/\s+/).filter(Boolean) : [];
+    var filtering = roomFilterActive();
+    el.mchatRooms.innerHTML = '';
+    var shown = 0;
+    MOBILE_ROOMS.forEach(function (r) {
+      var last = roomLastItem(r.ch);
+      var at = String(last ? (last.updated_at || last.replied_at || last.created_at || '') : '');
+      var preview = roomPreviewText(r.ch, last);
+      if (filtering) {
+        var m = roomMatchingPreview(r.ch);
+        if (!m) return;   // 필터에 맞는 스레드가 없는 방은 목록에서 숨긴다
+        preview = m.preview || preview;
+        at = m.at || at;
+      }
+      if (words.length) {
+        var hay = r.name + ' ' + preview + ' ' + (state.feed || []).filter(function (i) { return channelOf(i) === r.ch; }).map(itemSearchText).join(' ');
+        hay = hay.toLowerCase();
+        if (!words.every(function (w) { return hay.indexOf(w) !== -1; })) return;
+      }
+      shown += 1;
+      var li = h('li', 'mroom');
+      li.dataset.room = r.ch;
+      li.setAttribute('role', 'button');
+      li.tabIndex = 0;
+      li.setAttribute('aria-label', r.name + ' 채팅방 열기');
+      var av = h('span', 'mroom-avatar is-' + r.ch);
+      av.innerHTML = robotIconSvg();
+      li.appendChild(av);
+      var main = h('div', 'mroom-main');
+      var top = h('div', 'mroom-top');
+      top.appendChild(h('span', 'mroom-name', r.name));
+      top.appendChild(h('span', 'mroom-time', at ? fmtWhen(at) : ''));
+      main.appendChild(top);
+      var bottom = h('div', 'mroom-bottom');
+      bottom.appendChild(h('span', 'mroom-preview', preview));
+      var unread = roomUnreadCount(r.ch);
+      if (unread > 0) bottom.appendChild(h('span', 'mroom-badge', unread > 99 ? '99+' : String(unread)));
+      main.appendChild(bottom);
+      li.appendChild(main);
+      li.appendChild(h('span', 'mroom-chevron', '›'));
+      el.mchatRooms.appendChild(li);
+    });
+    if (el.mchatEmpty) {
+      el.mchatEmpty.hidden = shown > 0;
+      el.mchatEmpty.textContent = words.length
+        ? '「' + state.mobile.chatQuery.trim() + '」 검색 결과가 없어요.'
+        : (filtering ? '선택한 필터에 맞는 채팅방이 없어요.' : '채팅방이 없어요.');
+    }
+    syncChatFilterUi();
+    if (el.mchatSync) {
+      el.mchatSync.textContent = state.roomSyncedAt ? ('동기화 ' + fmtTime(state.roomSyncedAt)) : '';
+    }
+  }
+
+  function renderChatHeader() {
+    if (!el.mchatTitle) return;
+    var ch = state.mobile.room || state.channel || 'all';
+    var labels = { all: '전체 회의실', pickle: '피클', muse: '뮤즈', gpt: 'GPT', gemini: '제미나이' };
+    el.mchatTitle.textContent = labels[ch] || '전체 회의실';
+    var items = (state.feed || []).filter(function (i) { return channelOf(i) === ch; });
+    var pending = items.filter(function (i) { return i.status === 'pending'; }).length;
+    var lastAt = '';
+    items.forEach(function (i) {
+      var at = String(i.updated_at || i.replied_at || i.created_at || '');
+      if (at > lastAt) lastAt = at;
+    });
+    var bits = [pending > 0 ? ('답변 대기 ' + pending + '건') : '대기 없음'];
+    if (lastAt) bits.push('마지막 ' + fmtWhen(lastAt));
+    el.mchatStatus.textContent = bits.join(' · ');
   }
 
   function nearBottom() {
@@ -2003,9 +2453,18 @@
     return gap < 90;
   }
 
+  // 스크롤 이동은 애니메이션 없이 즉시(폴링·키보드 변화 때 화면이 흔들리지 않게).
+  function setTranscriptScroll(top) {
+    if (!el.transcript) return;
+    var prev = el.transcript.style.scrollBehavior;
+    el.transcript.style.scrollBehavior = 'auto';
+    el.transcript.scrollTop = top;
+    el.transcript.style.scrollBehavior = prev;
+  }
+
   function scrollRoomToEnd() {
     if (!el.transcript) return;
-    el.transcript.scrollTop = el.transcript.scrollHeight;
+    setTranscriptScroll(el.transcript.scrollHeight);
   }
 
   /* --------------------------------------------------- 직전 회의 이어서 */
@@ -2180,7 +2639,7 @@
       else if (state.resume) el.interjectPreview.textContent = '직전 회의 이어서 켜짐 · 새 질문으로 보내요';
       else el.interjectPreview.textContent = '새 질문으로 보내요';
     }
-    if (on && el.roomInput) el.roomInput.placeholder = '회의에 한마디 (다음 답변에 반영)';
+    if (on && el.roomInput) el.roomInput.placeholder = isMobileViewport() ? '회의에 한마디' : '회의에 한마디 (다음 답변에 반영)';
     else if (el.roomInput) el.roomInput.placeholder = state.resume ? '비워 두면 직전 결론을 이어요' : '채팅방에 말 걸기';
   }
 
@@ -2285,6 +2744,7 @@
       var items = data.items || [];
       state.feed = items;
       state.feedSince = shiftIso(data.server_time || new Date().toISOString(), -2000);
+      state.roomSyncedAt = data.server_time || new Date().toISOString();
       noteIncoming(items);            // 처음 받은 피드는 '안 읽음'으로 세지 않는다
       pruneUnread();
       await loadBoards();
@@ -2292,6 +2752,10 @@
       syncResumeUi();
       syncInterjectUi();
       el.roomSync.textContent = '마지막 동기화 ' + fmtTime(data.server_time || new Date().toISOString());
+      if (isMobileViewport()) {
+        renderChatList();
+        if (state.tab === 'room' && state.mobile.room) renderChatHeader();
+      }
       autoAckDesk();
     } catch (e) {
       el.roomSync.textContent = e.message || '동기화 실패';
@@ -2317,7 +2781,14 @@
       if (!changedIds.length) return;
       markUnread(changedIds);
       await loadBoards();
-      if (state.tab === 'room') renderRoomKeepScroll();
+      state.roomSyncedAt = data.server_time || new Date().toISOString();
+      if (isMobileViewport()) {
+        if (state.tab === 'room' && !state.mobile.room) renderChatList();
+        else if (state.tab === 'room' && state.mobile.room) { renderRoomKeepScroll(); renderChatHeader(); }
+        else renderChatList();
+      } else if (state.tab === 'room') {
+        renderRoomKeepScroll();
+      }
       syncResumeUi();
       syncInterjectUi();
       el.roomSync.textContent = '새 글 ' + changedIds.length + '개 반영 · ' + fmtTime(data.server_time || new Date().toISOString());
@@ -2421,8 +2892,10 @@
         if (el.roomSearch) el.roomSearch.value = '';
         savePref();
       }
+      closeMobileSheet();
       renderRoom();
       scrollRoomToEnd();
+      if (isMobileViewport()) { renderChatHeader(); renderChatList(); }
       el.roomSync.textContent = resume
         ? '🔄 직전 회의 이어서 보냄 · 토글 자동 해제'
         : (state.mode === 'meeting'
@@ -2449,6 +2922,7 @@
   }
 
   function applyQuick(kind) {
+    closeMobileSheet();
     if (kind === 'meeting20') {
       state.mode = 'meeting';
       state.turns = 20;
@@ -3243,6 +3717,7 @@
     state.roomQuery = '';
     state.roomPendingOnly = false;
     if (el.roomSearch) el.roomSearch.value = '';
+    if (isMobileViewport()) state.mobile.room = 'all';   // 모바일: 전체 회의실 대화창으로 열기
     syncChannelUi();
     var key = threadKeyOf(item);
     state.roomOpen[key] = true;
@@ -3355,6 +3830,30 @@
     return h('span', 'ai-state ' + cls, text);
   }
 
+  function approvalItemNode(item) {
+    var li = h('li', 'approval-item');
+    li.dataset.id = item.id;
+    var top = h('div', 'approval-top');
+    top.appendChild(authorBadge(itemAuthor(item)));
+    var wb = workBadge(item.work_status);
+    if (wb) top.appendChild(wb);
+    if (item.task_id) top.appendChild(h('span', 'id-chip', item.task_id));
+    li.appendChild(top);
+    li.appendChild(h('div', 'approval-text', summarize(oneLine(String(item.reply || item.message || '')), 80)));
+    var foot = h('div', 'approval-foot');
+    var link = refLink(item.ref_url);
+    if (link) foot.appendChild(link);
+    var b1 = h('button', 'approve-btn', '✓ 최종 승인');
+    b1.type = 'button'; b1.dataset.actApprove = item.id; b1.dataset.approved = '1';
+    b1.disabled = Boolean(state.geminiBusy[item.id]);
+    var b2 = h('button', 'reject-btn', '↩ 반려');
+    b2.type = 'button'; b2.dataset.actApprove = item.id; b2.dataset.approved = '0';
+    b2.disabled = Boolean(state.geminiBusy[item.id]);
+    foot.appendChild(b1); foot.appendChild(b2);
+    li.appendChild(foot);
+    return li;
+  }
+
   function renderDashboard() {
     if (!el.dashAiCards) return;
     var feed = (state.feed || []).filter(projectMatch);
@@ -3365,6 +3864,10 @@
     if (el.alertReview) el.alertReview.textContent = String(reviewing);
     if (el.alertApproval) el.alertApproval.textContent = String(approvals.length);
     if (el.alertCall) el.alertCall.textContent = String((state.geminiNeeds || 0) + manualItemsFor('gpt'));
+    if (el.mAlertUnacked) el.mAlertUnacked.textContent = String(unacked);
+    if (el.mAlertReview) el.mAlertReview.textContent = String(reviewing);
+    if (el.mAlertApproval) el.mAlertApproval.textContent = String(approvals.length);
+    if (el.mAlertCall) el.mAlertCall.textContent = String((state.geminiNeeds || 0) + manualItemsFor('gpt'));
 
     // AI 4종 상태 카드
     el.dashAiCards.innerHTML = '';
@@ -3372,6 +3875,8 @@
     ['pickle', 'muse', 'gpt', 'gemini'].forEach(function (ai) {
       var row = ais[ai] || { execution_mode: ai === 'gemini' || ai === 'gpt' ? 'manual_call' : 'auto', progress_status: '대기', last_synced_at: null, needs_user_call: false, key_configured: false };
       var li = h('li', 'ai-card ai-card-' + ai);
+      li.dataset.openAi = ai;
+      if (isMobileViewport()) li.title = (AI_LABEL[ai] || ai) + ' 방 열기';
       var top = h('div', 'ai-card-top');
       top.appendChild(authorBadge(ai));
       top.appendChild(aiStateBadge(ai, row));
@@ -3390,27 +3895,27 @@
       if (el.approvalEmpty) el.approvalEmpty.hidden = approvals.length > 0;
       if (el.approvalCount) el.approvalCount.textContent = String(approvals.length);
       approvals.slice(-6).reverse().forEach(function (item) {
-        var li = h('li', 'approval-item');
-        var top = h('div', 'approval-top');
-        top.appendChild(authorBadge(itemAuthor(item)));
-        var wb = workBadge(item.work_status);
-        if (wb) top.appendChild(wb);
-        if (item.task_id) top.appendChild(h('span', 'id-chip', item.task_id));
-        li.appendChild(top);
-        li.appendChild(h('div', 'approval-text', summarize(oneLine(String(item.reply || item.message || '')), 80)));
-        var foot = h('div', 'approval-foot');
-        var link = refLink(item.ref_url);
-        if (link) foot.appendChild(link);
-        var b1 = h('button', 'approve-btn', '✓ 최종 승인');
-        b1.type = 'button'; b1.dataset.actApprove = item.id; b1.dataset.approved = '1';
-        b1.disabled = Boolean(state.geminiBusy[item.id]);
-        var b2 = h('button', 'reject-btn', '↩ 반려');
-        b2.type = 'button'; b2.dataset.actApprove = item.id; b2.dataset.approved = '0';
-        b2.disabled = Boolean(state.geminiBusy[item.id]);
-        foot.appendChild(b1); foot.appendChild(b2);
-        li.appendChild(foot);
-        el.approvalList.appendChild(li);
+        el.approvalList.appendChild(approvalItemNode(item));
       });
+    }
+
+    // 모바일 전용 승인함 탭(전체 목록)과 하단 탭 배지
+    if (el.mApprovalList) {
+      el.mApprovalList.innerHTML = '';
+      if (el.mApprovalEmpty) el.mApprovalEmpty.hidden = approvals.length > 0;
+      if (el.mApprovalCount) el.mApprovalCount.textContent = String(approvals.length);
+      approvals.slice().reverse().forEach(function (item) {
+        el.mApprovalList.appendChild(approvalItemNode(item));
+      });
+    }
+    if (el.mtabApprovalBadge) {
+      el.mtabApprovalBadge.hidden = approvals.length === 0;
+      el.mtabApprovalBadge.textContent = String(approvals.length);
+    }
+    if (el.moreGeminiBadge) {
+      var gn = Number(state.geminiNeeds || 0);
+      el.moreGeminiBadge.hidden = gn <= 0;
+      el.moreGeminiBadge.textContent = String(gn);
     }
 
     // 통합 업무 현황판 (업무ID 가 붙은 항목)
@@ -3770,6 +4275,7 @@
       });
     }
     if (el.dashAlerts) {
+      // PC 대시보드 알림 알약: 기존 동작 그대로(미확인·검수 → 회의실, 승인 대기 → 승인함 블록, 수동 호출 → 제미나이)
       el.dashAlerts.addEventListener('click', function (ev) {
         var btn = ev.target.closest('[data-jump]');
         if (!btn) return;
@@ -3783,6 +4289,147 @@
         }
       });
     }
+    if (el.mSumm) {
+      // 모바일 요약 카드 → 해당 상세 화면(승인함 · 업무·검수 · 수동 호출 AI 방 · 전체 회의실)
+      el.mSumm.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('[data-mjump]');
+        if (!btn) return;
+        var to = btn.dataset.mjump;
+        if (to === 'room') openMobileRoom('all');
+        else if (to === 'work') switchMobileTab('work');
+        else if (to === 'approval') switchMobileTab('approval');
+        else if (to === 'call') {
+          if (manualItemsFor('gpt') > 0) openMobileRoom('gpt');
+          else if ((state.geminiNeeds || 0) > 0) openMobileRoom('gemini');
+          else openMobileGemini();
+        }
+      });
+    }
+    if (el.dashAiCards) {
+      el.dashAiCards.addEventListener('click', function (ev) {
+        if (!isMobileViewport()) return;
+        if (ev.target.closest('button')) return;   // 호출 메시지 복사 버튼은 카드 이동 대신 복사만
+        var card = ev.target.closest('[data-open-ai]');
+        if (card) openMobileRoom(card.dataset.openAi);
+      });
+    }
+    if (el.mApprovalList) {
+      el.mApprovalList.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('[data-act-approve]');
+        if (!btn) return;
+        approveItem(btn.dataset.actApprove, btn.dataset.approved === '1');
+      });
+    }
+    if (el.mApprovalRefresh) {
+      el.mApprovalRefresh.addEventListener('click', function () {
+        refreshDashboard();
+        refreshGemini();
+        refreshRoom().catch(function () { /* 무시 */ });
+      });
+    }
+
+    /* 모바일: 하단 5탭 · 채팅방 목록 · 검색/필터 · + 액션 시트 · 더보기 */
+    (el.mtabBtns || []).forEach(function (btn) {
+      btn.addEventListener('click', function () { switchMobileTab(btn.dataset.mtab); });
+    });
+    if (el.mchatRooms) {
+      el.mchatRooms.addEventListener('click', function (ev) {
+        var row = ev.target.closest('[data-room]');
+        if (row) openMobileRoom(row.dataset.room);
+      });
+      el.mchatRooms.addEventListener('keydown', function (ev) {
+        if (ev.key !== 'Enter' && ev.key !== ' ') return;
+        var row = ev.target.closest('[data-room]');
+        if (!row) return;
+        ev.preventDefault();
+        openMobileRoom(row.dataset.room);
+      });
+    }
+    if (el.mchatSearch) {
+      el.mchatSearch.addEventListener('input', function () {
+        state.mobile.chatQuery = el.mchatSearch.value || '';
+        renderChatList();
+      });
+    }
+    if (el.mchatFilterToggle) {
+      el.mchatFilterToggle.addEventListener('click', function () {
+        state.mobile.filterOpen = !state.mobile.filterOpen;
+        syncChatFilterUi();
+      });
+    }
+    if (el.mchatCats) {
+      el.mchatCats.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('[data-cat]');
+        if (!btn) return;
+        state.roomCat = btn.dataset.cat || 'all';
+        savePref();
+        syncChatFilterUi();
+        renderChatList();
+        renderRoom();
+      });
+    }
+    if (el.mchatPending) {
+      el.mchatPending.addEventListener('click', function () {
+        state.roomPendingOnly = !state.roomPendingOnly;
+        savePref();
+        syncChatFilterUi();
+        renderChatList();
+        renderRoom();
+      });
+    }
+    if (el.mchatRefresh) {
+      el.mchatRefresh.addEventListener('click', function () {
+        refreshRoom();
+        refreshGemini();
+      });
+    }
+    if (el.mchatBack) el.mchatBack.addEventListener('click', closeMobileRoom);
+    if (el.mroomFilterToggle) {
+      el.mroomFilterToggle.addEventListener('click', function () {
+        state.mobile.roomFilterOpen = !state.mobile.roomFilterOpen;
+        if (el.roomFilter) el.roomFilter.classList.toggle('is-open', state.mobile.roomFilterOpen);
+        el.mroomFilterToggle.setAttribute('aria-expanded', state.mobile.roomFilterOpen ? 'true' : 'false');
+        el.mroomFilterToggle.textContent = (roomFilterActive() || state.mobile.roomFilterOpen) ? '필터 닫기' : '필터';
+      });
+    }
+    if (el.roomPlus) {
+      el.roomPlus.addEventListener('click', function () {
+        setMobileSheet(!state.mobile.sheetOpen);
+      });
+    }
+    if (el.sheetClose) el.sheetClose.addEventListener('click', closeMobileSheet);
+    if (el.sheetBackdrop) el.sheetBackdrop.addEventListener('click', closeMobileSheet);
+    if (el.sheetReview) {
+      el.sheetReview.addEventListener('click', function () {
+        closeMobileSheet();
+        state.review.open = true;
+        syncReviewUi();
+        var panel = document.getElementById('review-panel');
+        if (panel && panel.scrollIntoView) panel.scrollIntoView({ block: 'nearest' });
+        if (el.reviewInput) setTimeout(function () { el.reviewInput.focus(); }, 100);
+      });
+    }
+    if (el.sheetCallCopy) el.sheetCallCopy.addEventListener('click', function () { copyCallMessage(); });
+    if (el.moreMenu) {
+      el.moreMenu.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('[data-more-nav]');
+        if (!btn) return;
+        var nav = btn.dataset.moreNav;
+        if (nav === 'gemini') { openMobileGemini(); return; }
+        state.mobile.room = null;
+        switchTab('dashboard');
+        setTimeout(function () {
+          var target = null;
+          if (nav === 'home-usage') target = document.querySelector('.usage-block');
+          else if (nav === 'home-project') target = document.querySelector('.dash-top');
+          else if (nav === 'home-board') target = document.querySelector('.board-block');
+          else if (nav === 'home-audit') target = document.querySelector('.audit-block');
+          else if (nav === 'home-desk') target = document.querySelector('.desk-block');
+          if (target && target.scrollIntoView) target.scrollIntoView({ block: 'start' });
+        }, 60);
+      });
+    }
+    if (el.mgeminiBack) el.mgeminiBack.addEventListener('click', function () { switchTab('more'); renderMorePanel(); });
     if (el.dashRefresh) {
       el.dashRefresh.addEventListener('click', function () {
         refreshDashboard();
@@ -3805,9 +4452,11 @@
     }
     if (el.collabToReview) {
       el.collabToReview.addEventListener('click', function () {
+        if (isMobileViewport()) state.mobile.room = state.channel || 'all';
         state.review.open = true;
         syncReviewUi();
         switchTab('room');
+        if (isMobileViewport()) setTimeout(scrollRoomToEnd, 60);
         if (el.reviewInput) setTimeout(function () { el.reviewInput.focus(); }, 80);
       });
     }
@@ -3896,7 +4545,9 @@
         state.roomCat = btn.dataset.cat || 'all';
         savePref();
         renderRoom();
-        scrollRoomToEnd();
+        syncChatFilterUi();
+        renderChatList();
+        if (!isMobileViewport()) scrollRoomToEnd();
       });
     }
     if (el.roomSearch) {
@@ -3911,7 +4562,9 @@
         state.roomPendingOnly = !state.roomPendingOnly;
         savePref();
         renderRoom();
-        scrollRoomToEnd();
+        syncChatFilterUi();
+        renderChatList();
+        if (!isMobileViewport()) scrollRoomToEnd();
       });
     }
     if (el.summaryToggle) {
@@ -4038,7 +4691,7 @@
       scrollRoomToEnd();
     });
 
-    el.logout.addEventListener('click', function () {
+    function doLogout() {
       clearSession();
       stopPolling();
       state.feed = [];
@@ -4095,16 +4748,100 @@
       });
       closeLightbox();
       updateStopBar();
+      // 모바일 상태 초기화
+      state.mobile.room = null;
+      state.mobile.chatQuery = '';
+      state.mobile.filterOpen = false;
+      state.mobile.sheetOpen = false;
+      state.mobile.roomFilterOpen = false;
+      state.roomSyncedAt = null;
+      if (el.mchatSearch) el.mchatSearch.value = '';
+      if (el.roomForm) el.roomForm.classList.remove('is-sheet-open');
+      if (el.sheetBackdrop) el.sheetBackdrop.hidden = true;
+      if (el.roomPlus) el.roomPlus.setAttribute('aria-expanded', 'false');
+      if (el.roomFilter) el.roomFilter.classList.remove('is-open');
       showLogin('');
-    });
+    }
+    el.logout.addEventListener('click', doLogout);
+    if (el.mLogout) el.mLogout.addEventListener('click', doLogout);
 
     document.addEventListener('visibilitychange', function () {
       if (document.hidden) return;
       if (state.tab === 'dashboard') pollDesk();
-      else if (state.tab === 'room') refreshRoom();
+      else if (state.tab === 'room') {
+        if (isMobileViewport() && !state.mobile.room) { refreshRoom(); }
+        else refreshRoom();
+      }
       else if (state.tab === 'gemini') refreshGemini();
+      else if (state.tab === 'approval') refreshDashboard();
+      else if (state.tab === 'more') renderMorePanel();
       else refreshCollab();
     });
+
+    // 모바일 키보드: visualViewport 높이에 앱 높이를 맞춰 입력창·하단 탭이 가리지 않게 한다.
+    setupViewportFit();
+  }
+
+  function copyCallMessage() {
+    var lines = [];
+    var gptRow = null;
+    (state.feed || []).forEach(function (i) {
+      if (i.status === 'pending' && i.execution_mode === 'manual_call' && String(i.source) === 'gpt') gptRow = i;
+    });
+    if (gptRow) lines.push(aiCallPromptText('gpt', gptRow));
+    var geminiPending = (state.geminiTasks || []).some(function (t) { return t.needs_user_call && !t.final_approved; });
+    if (geminiPending || (state.geminiNeeds || 0) > 0) lines.push(geminiSummaryText());
+    if (!lines.length) {
+      var sync = state.syncAis || {};
+      if (sync.gpt) lines.push(aiCallPromptText('gpt', sync.gpt));
+      lines.push(geminiSummaryText());
+    }
+    copyTextSafe(lines.join('\n\n')).then(function (ok) {
+      if (!el.sheetCallCopy) return;
+      el.sheetCallCopy.textContent = ok ? '✓ 복사됐어요' : '복사 실패 · 다시 시도';
+      setTimeout(function () { if (el.sheetCallCopy) el.sheetCallCopy.textContent = '📋 호출 메시지 복사'; }, 2200);
+    });
+  }
+
+  function setupViewportFit() {
+    var vv = window.visualViewport;
+    function apply() {
+      if (!isMobileViewport()) {
+        document.documentElement.style.removeProperty('--app-h');
+        if (el.app) el.app.classList.remove('kb-open');
+        return;
+      }
+      var h = vv ? Math.round(vv.height) : window.innerHeight;
+      if (!h || h < 0) return;
+      var stick = state.tab === 'room' && state.mobile.room && nearBottom();
+      document.documentElement.style.setProperty('--app-h', h + 'px');
+      // 키보드가 올라와 보이는 높이가 크게 줄면 대화 영역을 넓힌다(요약·상태줄 숨김).
+      var kbOpen = Boolean(vv && vv.height < (window.innerHeight || 0) - 120);
+      if (el.app) el.app.classList.toggle('kb-open', kbOpen);
+      if (stick) scrollRoomToEnd();
+    }
+    apply();
+    if (vv) {
+      vv.addEventListener('resize', apply);
+      vv.addEventListener('scroll', apply);
+    }
+    window.addEventListener('resize', function () {
+      apply();
+      // 모바일↔PC 폭이 바뀌면 채팅 목록/대화창 표시를 다시 맞춘다.
+      syncMobileChatView();
+      syncMobileTabbar();
+      if (isMobileViewport() && state.tab === 'room' && state.mobile.room) renderChatHeader();
+    });
+    window.addEventListener('orientationchange', function () { setTimeout(apply, 150); });
+    if (el.roomInput) {
+      el.roomInput.addEventListener('focus', function () {
+        if (!isMobileViewport()) return;
+        setTimeout(function () {
+          apply();
+          if (nearBottom()) scrollRoomToEnd();
+        }, 260);
+      });
+    }
   }
 
   /* ------------------------------------------------------------------ 시작 */

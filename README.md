@@ -114,3 +114,19 @@ Google Cloud Console → OAuth 클라이언트(웹 애플리케이션)의 **승�
 - **협업 & 검수**: 주제 타임라인, 업무ID 클릭 시 채팅 스레드 이동, `회의실에서 GPT 검수·의견 등록 →` 버튼.
 - **제미나이 & Drive 보관함**: 호출 필요 배너·탭 배지·호출 요약 복사, AI별 동기화 상태(자동 실행/수동 호출·마지막 동기화), 제미나이 업무 카드(업무ID·Drive 링크·승인/반려), **Drive 결과물·보고서 보관함 갤러리 + 미리보기 모달**.
 - `dev/mock.js` · `dev/preview.html` 도 V3.0 목 데이터·새 API(`/api/usage` · `/api/audit-logs` · `/api/sync-status` · `/api/gemini/tasks` · `/api/muse-chat/status|approve|emergency-stop`)로 갱신.
+
+---
+
+## 모바일 UI 개편 (2026-12-21) — 하단 5탭 · 채팅 목록/전체화면 대화
+
+PC(≥960px) 레이아웃·기능은 그대로 두고 `@media (max-width: 959px)`에서만 모바일 전용 화면을 덮어쓴다.
+새 요소는 모두 `.mobile-only`(PC에서 `display:none !important`)이고, PC 기존 요소·ID는 바꾸지 않았다.
+
+- **하단 고정 5탭** (`#mtabbar`): `홈` · `채팅` · `업무·검수` · `승인함` · `더보기` — 한 줄 라벨(`white-space: nowrap`), 터치 56px, `env(safe-area-inset-bottom)`.
+- **홈 (`#tab-desk`)**: 요약 카드 2×2(`#m-summaries`: 승인 대기·검수 요청·수동 호출 필요·미확인 → 승인함/업무·검수/해당 AI 방/전체 회의실로 이동), AI 4종 상태 2×2 카드(누르면 해당 AI 방), 실측 사용량·현황판·이력·빠른 지시.
+- **채팅 (`#mchat-list` → `#tab-room`)**: 기본 화면은 채팅방 목록 5종(`전체 회의실`·`피클`·`뮤즈`·`GPT`·`제미나이`) — 원형 컬러 아바타·마지막 메시지 미리보기·시간·안 읽은 배지·화살표. 상단 `채팅방 검색`과 접기·펼치기 필터. 방을 누르면 하단 탭을 숨긴 전체 화면 대화창(`#mchat-head`: ← 뒤로가기·방 제목·상태).
+- **입력창 간소화**: 하단에 `+` · 입력창 · `보내기`만 두고, `+` 액션 시트(`#room-extras`)에 파일 첨부·검수 요청·호출 메시지 복사·1회 질문/자동 회의·참여 AI·끼어들기·직전 회의 이어서·@멘션·원탭 단축을 모아 둔다. (PC에서는 `.room-extras { display: contents; }`로 기존 배치 그대로.)
+- **키보드 대응**: `viewport-fit=cover, interactive-widget=resizes-content`, `visualViewport` resize/scroll → `--app-h`(100dvh 대체), 키보드가 열리면 `.kb-open`으로 요약·상태줄을 접어 대화 영역 확보.
+- **폴링 안정화**: `renderRoom()`은 키 기반 증분 갱신(`syncTranscriptNodes`)으로 서명이 같은 스레드 카드는 기존 DOM 노드를 재사용한다(깜박임 없음). 위로 스크롤해 읽는 중이면 새 글이 와도 `scrollTop`을 유지하고, 맨 아래를 보고 있을 때만 따라 내려간다.
+- **안드로이드 Chrome / 삼성 인터넷**: `100dvh`·`env(safe-area-inset-*)`·`-webkit-overflow-scrolling: touch`·`overscroll-behavior`·`color-scheme: light only` 메타·`-webkit-text-size-adjust: 100%`.
+- 검증: `qa/v3_mobile_e2e.py` (360·390·412 각 130 checks, `qa/shots/mobile-v3/`), `qa/v3_e2e.py` (PC 1280 회귀 포함 96 checks).

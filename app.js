@@ -69,6 +69,8 @@
     review: { open: false, author: 'gpt', work: 'review', target: 'pickle', project: 'all', busy: false },
     /* 제미나이 업무 탭 (2026-12-20) */
     syncAis: null,          // /api/sync-status 의 ais
+    unreadModalAi: null,    // '미확인 N' 배지 클릭으로 연 AI (모달 열림 상태)
+    unreadBusy: false,      // 미확인 목록 새로고침 중
     geminiTasks: [],
     geminiNeeds: 0,
     unansweredAlerts: [],     // /api/sync-status 의 unanswered_alerts(미응답 재확인 후보)
@@ -3834,7 +3836,13 @@
       li.appendChild(prog);
       var syncMeta = h('div', 'sync-meta');
       var uCount = Number(row.unread_count != null ? row.unread_count : 0);
-      syncMeta.appendChild(h('span', 'ai-unread-badge' + (uCount > 0 ? ' is-hot' : ''), '미확인 ' + uCount + '건'));
+      var uBtn = h('button', 'ai-unread-badge ai-unread-btn' + (uCount > 0 ? ' is-hot' : ''), '미확인 ' + uCount + '건');
+      uBtn.type = 'button';
+      uBtn.dataset.unreadAi = ai;
+      uBtn.setAttribute('aria-haspopup', 'dialog');
+      uBtn.setAttribute('aria-label', (AI_LABEL[ai] || ai) + ' 미확인 ' + uCount + '건 목록 보기');
+      uBtn.title = '눌러서 미확인 항목 목록 보기';
+      syncMeta.appendChild(uBtn);
       syncMeta.appendChild(h('span', 'sync-checked', row.last_checked_at ? ('마지막 확인 ' + fmtKstDateTime(row.last_checked_at)) : '마지막 확인 아직 없음'));
       li.appendChild(syncMeta);
       if (row.needs_user_call) {
@@ -3845,6 +3853,125 @@
       }
       el.syncList.appendChild(li);
     });
+  }
+
+  /* ---------------------------- AI별 미확인 상세 목록 (2026-12-22)
+     '미확인 N' 배지(버튼)를 누르면 그 AI 가 아직 확인·처리하지 않은 메시지·업무를 모달로 보여 준다.
+     개수는 릴레이 /api/sync-status ais[ai].unread_count 와 unread_items 가 같은 규칙으로 뽑혀 100% 일치한다. */
+  function unreadSummaryLine(row) {
+    return [
+      '답변 대기 ' + Number(row.pending_count || 0) + '건',
+      '처리 전 기록 글 ' + Number(row.open_count || 0) + '건',
+      '수신 전 ' + Number(row.unacked_count || 0) + '건',
+      '수신 확인·작업 시작 ' + Number(row.in_progress_count || 0) + '건'
+    ].join(' · ');
+  }
+
+  function unreadItemNode(it, ai) {
+    var btn = h('button', 'unread-item');
+    btn.type = 'button';
+    btn.dataset.unreadItem = String(it.id || '');
+    var top = h('div', 'unread-item-top');
+    top.appendChild(authorBadge(it.author_ai || 'jiyun'));
+    top.appendChild(h('span', 'unread-arrow', '→'));
+    top.appendChild(authorBadge(it.target_ai || ai));
+    if (it.kind === 'pending') {
+      var rb = receiptBadge(it.receipt_state || 'sent');
+      if (rb) top.appendChild(rb);
+    } else {
+      var wb = workBadge(it.work_status);
+      top.appendChild(wb || h('span', 'life-badge', '처리 전'));
+    }
+    btn.appendChild(top);
+    var meta = h('div', 'unread-item-meta');
+    meta.appendChild(h('span', 'unread-when', fmtKstDateTime(it.created_at) || '시각 없음'));
+    if (it.task_id) meta.appendChild(h('span', 'id-chip', String(it.task_id)));
+    if (it.meeting_id) meta.appendChild(h('span', 'id-chip', String(it.meeting_id)));
+    btn.appendChild(meta);
+    btn.appendChild(h('div', 'unread-preview', it.preview || '(본문 미리보기 없음)'));
+    btn.addEventListener('click', function () { jumpToUnreadItem(it); });
+    return btn;
+  }
+
+  function renderUnreadModal() {
+    var ai = state.unreadModalAi;
+    if (!ai || !el.driveModal) return;
+    var row = (state.syncAis || {})[ai] || {};
+    var label = AI_LABEL[ai] || ai;
+    var total = Number(row.unread_count != null ? row.unread_count : 0);
+    var items = Array.isArray(row.unread_items) ? row.unread_items.slice() : [];
+    var head = [authorBadge(ai), h('span', 'drive-modal-title unread-modal-title', '미확인 ' + total + '건')];
+    if (!total) head.push(h('span', 'life-badge lc-done', '✓ 모두 확인'));
+    var body = [h('div', 'unread-summary', unreadSummaryLine(row))];
+    if (!total) {
+      body.push(h('p', 'unread-empty', label + '가 아직 확인·처리하지 않은 메시지나 업무가 없어요.'));
+    } else if (!items.length) {
+      body.push(h('p', 'unread-empty', '미확인 목록을 불러오지 못했어요. 아래 새로고침을 눌러 주세요.'));
+    } else {
+      var list = h('ul', 'unread-list');
+      items.forEach(function (it) { list.appendChild(unreadItemNode(it, ai)); });
+      body.push(list);
+      if (row.unread_truncated || total > items.length) {
+        body.push(h('p', 'unread-more-note', '최신 ' + items.length + '건만 표시 · 전체 ' + total + '건'));
+      }
+      body.push(h('p', 'unread-hint', '항목을 누르면 회의실의 해당 대화로 이동해요.'));
+    }
+    var refreshBtn = h('button', 'ghost-btn unread-refresh', state.unreadBusy ? '불러오는 중…' : '🔄 새로고침');
+    refreshBtn.type = 'button';
+    refreshBtn.disabled = Boolean(state.unreadBusy);
+    refreshBtn.addEventListener('click', function () {
+      if (state.unreadBusy) return;
+      state.unreadBusy = true;
+      renderUnreadModal();
+      Promise.resolve(refreshGemini()).finally(function () {
+        state.unreadBusy = false;
+        if (state.unreadModalAi) renderUnreadModal();
+      });
+    });
+    var closeBtn = h('button', 'ghost-btn unread-close', '닫기');
+    closeBtn.type = 'button';
+    closeBtn.addEventListener('click', closeModal);
+    openGenericModal(head, body, [refreshBtn, closeBtn]);
+    el.driveModal.setAttribute('aria-label', label + ' 미확인 목록');
+    state.unreadModalAi = ai;
+  }
+
+  function openUnreadModal(ai) {
+    if (['pickle', 'muse', 'gpt', 'gemini'].indexOf(ai) === -1) return;
+    state.unreadModalAi = ai;
+    renderUnreadModal();
+  }
+
+  // 항목을 누르면: 피드에 있으면 그 스레드를 열고, 최근 100건 밖이면 해당 방으로 이동한다.
+  function jumpToUnreadItem(it) {
+    if (!it || !it.id) return;
+    var id = String(it.id);
+    var feed = state.feed || [];
+    var found = feed.some(function (f) { return String(f.id) === id; });
+    if (!found && (it.meeting_id || it.board)) {
+      var sib = feed.filter(function (f) {
+        return (it.meeting_id && f.meeting_id === it.meeting_id) || (it.board && f.board === it.board);
+      })[0];
+      if (sib) { id = String(sib.id); found = true; }
+    }
+    closeModal();
+    if (found) { openThreadFor(id); return; }
+    var ch = ['all', 'pickle', 'muse', 'gpt', 'gemini'].indexOf(String(it.channel || 'all')) !== -1 ? String(it.channel || 'all') : 'all';
+    if (isMobileViewport()) {
+      openMobileRoom(ch);
+    } else {
+      state.roomCat = 'all';
+      state.roomQuery = '';
+      state.roomPendingOnly = false;
+      state.roomMentionOnly = false;
+      if (el.roomSearch) el.roomSearch.value = '';
+      setChannel(ch);
+      switchTab('room', true);
+      renderRoom();
+    }
+    if (el.roomSync) {
+      el.roomSync.textContent = '미확인 항목 ' + (it.task_id || it.id) + ' · 회의실 최근 100건 밖의 글이라 ' + (CHANNEL_LABEL[ch] || ch) + '으로 이동했어요';
+    }
   }
 
   function geminiCard(t) {
@@ -3926,6 +4053,7 @@
       collectDriveItems();
       renderDriveGallery();
       renderDashboard();
+      if (state.unreadModalAi) renderUnreadModal();
       if (el.geminiSync) el.geminiSync.textContent = '마지막 동기화 ' + fmtTime(sync.server_time || new Date().toISOString());
     } catch (e) {
       if (el.geminiSync) el.geminiSync.textContent = e.message || '동기화 실패';
@@ -4493,8 +4621,12 @@
       var unreadN = Number(row.unread_count != null ? row.unread_count : 0);
       var unackedN = Number(row.unacked_count != null ? row.unacked_count : 0);
       var inprogN = Number(row.in_progress_count != null ? row.in_progress_count : 0);
-      var unreadBadge = h('span', 'ai-unread-badge ai-card-unread' + (unreadN > 0 ? ' is-hot' : ''), '미확인 ' + unreadN);
-      unreadBadge.title = '답변 대기 ' + Number(row.pending_count || 0) + '건 · 수신 전 ' + unackedN + '건 · 작업 시작 ' + inprogN + '건';
+      var unreadBadge = h('button', 'ai-unread-badge ai-card-unread ai-unread-btn' + (unreadN > 0 ? ' is-hot' : ''), '미확인 ' + unreadN);
+      unreadBadge.type = 'button';
+      unreadBadge.dataset.unreadAi = ai;
+      unreadBadge.setAttribute('aria-haspopup', 'dialog');
+      unreadBadge.setAttribute('aria-label', (AI_LABEL[ai] || ai) + ' 미확인 ' + unreadN + '건 목록 보기');
+      unreadBadge.title = '눌러서 미확인 항목 목록 보기 · 답변 대기 ' + Number(row.pending_count || 0) + '건 · 수신 전 ' + unackedN + '건 · 작업 시작 ' + inprogN + '건';
       top.appendChild(unreadBadge);
       li.appendChild(top);
       li.appendChild(h('div', 'ai-card-progress', row.progress_status || '대기'));
@@ -4761,6 +4893,8 @@
 
   function openGenericModal(headNodes, bodyNodes, footNodes) {
     if (!el.driveModal) return;
+    state.unreadModalAi = null;
+    el.driveModal.setAttribute('aria-label', 'Drive 자료 미리보기');
     [el.driveModalHead, el.driveModalBody, el.driveModalFoot].forEach(function (box) { box.innerHTML = ''; });
     (headNodes || []).forEach(function (n) { el.driveModalHead.appendChild(n); });
     (bodyNodes || []).forEach(function (n) { el.driveModalBody.appendChild(n); });
@@ -4772,6 +4906,7 @@
   function closeModal() {
     if (!el.driveModal || el.driveModal.hidden) return;
     el.driveModal.hidden = true;
+    state.unreadModalAi = null;
     document.body.classList.remove('modal-open');
   }
 
@@ -5037,10 +5172,18 @@
     }
     if (el.dashAiCards) {
       el.dashAiCards.addEventListener('click', function (ev) {
+        var unreadBtn = ev.target.closest('[data-unread-ai]');
+        if (unreadBtn) { openUnreadModal(unreadBtn.dataset.unreadAi); return; }   // 미확인 배지 → 상세 목록(PC·모바일 공통)
         if (!isMobileViewport()) return;
         if (ev.target.closest('button')) return;   // 호출 메시지 복사 버튼은 카드 이동 대신 복사만
         var card = ev.target.closest('[data-open-ai]');
         if (card) openMobileRoom(card.dataset.openAi);
+      });
+    }
+    if (el.syncList) {
+      el.syncList.addEventListener('click', function (ev) {
+        var unreadBtn = ev.target.closest('[data-unread-ai]');
+        if (unreadBtn) openUnreadModal(unreadBtn.dataset.unreadAi);
       });
     }
     if (el.mApprovalList) {

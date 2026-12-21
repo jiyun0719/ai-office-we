@@ -7,8 +7,8 @@
 <meta name="color-scheme" content="light only" />
 <meta name="format-detection" content="telephone=no" />
 <title>AI 비서실 V3.0 · 총괄 디렉터</title>
-<link rel="stylesheet" href="styles.css?v=3.1.3" />
-<script src="config.js?v=3.1.3"></script>
+<link rel="stylesheet" href="styles.css?v=3.1.4" />
+<script src="config.js?v=3.1.4"></script>
 </head>
 <body>
 <div class="phone">
@@ -110,6 +110,26 @@
               <button id="dash-refresh" class="ghost-btn" type="button">새로고침</button>
             </div>
             <ul id="dash-ai-cards" class="dash-ai-cards"></ul>
+          </section>
+
+          <section class="dash-block review-stage-block" aria-label="GPT 자동 검수 상태">
+            <div class="dash-block-head">
+              <span class="section-title-inline">GPT 자동 검수 상태</span>
+              <span id="review-stage-count" class="count-chip">0</span>
+            </div>
+            <ul id="review-stage-list" class="review-stage-list"></ul>
+            <p id="review-stage-empty" class="empty small">GPT 자동 검수 중인 업무가 없어요.</p>
+            <p class="review-stage-hint">MD·HTML 같은 텍스트는 Codex 자동 검수(검수 대기 → 검수 중 → 수정 중 → 재검수 중 → 최종 승인 대기), PDF·이미지·3D 모델은 GPT 수동 검수 대기로 분류해요.</p>
+            <div class="dash-subhead">
+              <span class="section-title-inline">업무 상태 (8단계)</span>
+              <span id="work-stage-count" class="count-chip">0</span>
+            </div>
+            <ul id="work-stage-list" class="work-stage-list"></ul>
+            <div class="dash-subhead">
+              <span class="section-title-inline">핵심 요약 보고 (5항목)</span>
+            </div>
+            <dl id="report-summary-list" class="report-summary-list"></dl>
+            <p id="report-summary-empty" class="empty small">동기화된 요약 보고가 아직 없어요.</p>
           </section>
 
           <section class="dash-block usage-block" aria-label="실측 사용량 · 크레딧">
@@ -627,6 +647,6 @@
 </div>
 
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="app.js?v=3.1.3"></script>
+<script src="app.js?v=3.1.4"></script>
 </body>
 </html>

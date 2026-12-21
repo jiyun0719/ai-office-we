@@ -84,7 +84,7 @@
     turn_index: 1, max_turns: 1, turns_left: 0, resolved: false, updated_at: null,
     author_ai: 'gpt', target_ai: 'pickle', work_status: 'revision',
     ref_url: 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz123456/edit#gid=0',
-    execution_mode: 'auto', sync_key: null, needs_user_call: false, final_approved: false,
+    execution_mode: 'auto', sync_key: null, needs_user_call: false, final_approved: false, review_stage: '수정 중',
     priority: 'urgent', project_id: 'mgd', channel: 'pickle', pinned: false, is_announcement: false,
     reply_to: null, quoted_text: null, needs_approval: false
   });
@@ -436,7 +436,7 @@
         var ais = {
           pickle: { ai: 'pickle', execution_mode: 'auto', progress_status: '대기 1건 처리 중', last_synced_at: iso(2), needs_user_call: false, call_reason: null, key_configured: true, updated_at: iso(2), sync_count: 3 },
           muse: { ai: 'muse', execution_mode: 'auto', progress_status: '새 글 없음', last_synced_at: iso(4), needs_user_call: false, call_reason: null, key_configured: true, updated_at: iso(4), sync_count: 2 },
-          gpt: { ai: 'gpt', execution_mode: 'manual_call', progress_status: '수정 요청 1건 등록됨', last_synced_at: iso(8), needs_user_call: false, call_reason: null, key_configured: true, updated_at: iso(8), sync_count: 1 },
+          gpt: { ai: 'gpt', execution_mode: 'manual_call', progress_status: 'MGD 동기화 완료 · 검수 요청 업무 1 · GPT 자동 검수: 검수 대기 1 · 최종 승인 대기 2 · GPT 수동 검수 대기 1', last_synced_at: iso(8), needs_user_call: true, call_reason: 'GPT 수동 검수 대기 1건(MGD-004)', key_configured: true, updated_at: iso(8), sync_count: 1, review_stages: { '검수 대기': ['MGD-012'], '검수 중': [], '수정 중': [], '재검수 중': [], '최종 승인 대기': ['MGD-002', 'MGD-011'], 'GPT 수동 검수 대기': ['MGD-004'] }, work_stages: { '착수 승인 대기': ['MGD-006'], '작업 중': [], '검수 대기': ['MGD-012', 'MGD-004'], '검수 중': [], '수정 중': [], '재검수 중': [], '최종 승인 대기': ['MGD-002', 'MGD-011'], '완료': ['MGD-001'] }, report_summary: { '현재 작업': 'MGD-012 실질 코드 검수 대기 · MGD-004 GPT 수동 검수 대기', '완료한 작업': 'MGD-001 최종 승인 완료', '다음 작업': '뮤즈·제미나이 검수 요청 Codex 연결', '문제점': 'PDF·이미지·3D 모델은 Codex PR 검수 불가(GPT 수동 검수 대기 1건)', '지윤의 결정이 필요한 사항': '최종 승인 대기 2건(MGD-002, MGD-011) 최종 승인 여부' } },
           gemini: { ai: 'gemini', execution_mode: 'manual_call', progress_status: '시트 동기화 대기', last_synced_at: iso(5), needs_user_call: true, call_reason: 'tk-gem-001 정산 시트 검토', key_configured: false, updated_at: iso(5), sync_count: 0 }
         };
         if (method === 'POST') {
@@ -455,7 +455,7 @@
             id: i.id, task_id: i.task_id || null, meeting_id: i.meeting_id || null, sync_key: i.sync_key || null,
             title: String(i.message || '').split('\n')[0].slice(0, 80), summary: String(i.reply || i.message || '').slice(0, 200),
             message: i.message, reply: i.reply || null, author_ai: i.author_ai || 'jiyun', author_label: null,
-            target_ai: 'gemini', work_status: i.work_status || 'request', work_status_label: null,
+            target_ai: 'gemini', work_status: i.work_status || 'request', work_status_label: null, review_stage: i.review_stage || null,
             execution_mode: i.execution_mode || 'manual_call', needs_user_call: Boolean(i.needs_user_call),
             ref_url: i.ref_url || null, final_approved: Boolean(i.final_approved), approval_note: i.approval_note || null,
             topic: i.topic || null, channel: i.channel || 'all', project_id: i.project_id || 'all', priority: i.priority || 'normal',

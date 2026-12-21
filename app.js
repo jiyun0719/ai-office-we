@@ -219,6 +219,13 @@
     el.collabFiles = $('collab-files');
     el.dashAiCards = $('dash-ai-cards');
     el.dashRefresh = $('dash-refresh');
+    el.reviewStageList = $('review-stage-list');
+    el.reviewStageCount = $('review-stage-count');
+    el.reviewStageEmpty = $('review-stage-empty');
+    el.workStageList = $('work-stage-list');
+    el.workStageCount = $('work-stage-count');
+    el.reportSummaryList = $('report-summary-list');
+    el.reportSummaryEmpty = $('report-summary-empty');
     el.usageGrid = $('usage-grid');
     el.usageNote = $('usage-note');
     el.usageSync = $('usage-sync');
@@ -377,6 +384,117 @@
     return h('span', 'work-badge ws-' + key, WORK_LABEL[key]);
   }
 
+  // GPT 자동 검수 5단계 + 수동 검수 분기(2026-12-21)
+  var REVIEW_STAGE_ORDER = ['검수 대기', '검수 중', '수정 중', '재검수 중', '최종 승인 대기'];
+  var REVIEW_MANUAL_STAGE = 'GPT 수동 검수 대기';
+  var REVIEW_STAGE_CLASS = {
+    '검수 대기': 'wait', '검수 중': 'run', '수정 중': 'fix', '재검수 중': 'recheck', '최종 승인 대기': 'final',
+    'GPT 수동 검수 대기': 'manual'
+  };
+  function reviewStageClass(stage) { return REVIEW_STAGE_CLASS[String(stage || '')] || 'wait'; }
+  function reviewStageOf(item) {
+    if (!item) return '';
+    var st = String(item.review_stage || '').trim();
+    if (REVIEW_STAGE_ORDER.indexOf(st) >= 0 || st === REVIEW_MANUAL_STAGE) return st;
+    if (isMgdTaskItem(item)) {
+      var meta = parseMgdTaskMeta(item);
+      var m = meta ? String(meta['자동 검수'] || '').trim() : '';
+      if (REVIEW_STAGE_ORDER.indexOf(m) >= 0 || m === REVIEW_MANUAL_STAGE) return m;
+    }
+    return '';
+  }
+  function reviewStageBadge(stage, prefix) {
+    var st = String(stage || '').trim();
+    if (REVIEW_STAGE_ORDER.indexOf(st) < 0 && st !== REVIEW_MANUAL_STAGE) return null;
+    return h('span', 'review-badge rs-' + reviewStageClass(st), (prefix || '자동 검수: ') + st);
+  }
+  function reviewStagesFromState() {
+    var out = {};
+    REVIEW_STAGE_ORDER.concat([REVIEW_MANUAL_STAGE]).forEach(function (s) { out[s] = []; });
+    var g = (state.syncAis || {}).gpt || {};
+    var src = g.review_stages;
+    if (src && typeof src === 'object') {
+      Object.keys(src).forEach(function (k) {
+        if (out[k] && Array.isArray(src[k])) out[k] = src[k].map(String);
+      });
+      var total = Object.keys(out).reduce(function (n, s) { return n + out[s].length; }, 0);
+      if (total > 0) return out;
+    }
+    // sync-status 에 아직 없으면 피드의 MGD 업무 항목에서 보완한다
+    var seen = {};
+    (state.feed || []).forEach(function (i) {
+      if (!i) return;
+      var isTask = String(i.sync_key || '').indexOf('mgd-sheet:업무:') === 0;
+      var st = reviewStageOf(i);
+      if (isTask && st) seen[i.task_id || i.id] = st;
+    });
+    Object.keys(seen).forEach(function (tid) { if (out[seen[tid]]) out[seen[tid]].push(tid); });
+    return out;
+  }
+  function reviewStageSummaryText() {
+    var stages = reviewStagesFromState();
+    var parts = [];
+    REVIEW_STAGE_ORDER.concat([REVIEW_MANUAL_STAGE]).forEach(function (s) {
+      if (stages[s] && stages[s].length) parts.push(s + ' ' + stages[s].length);
+    });
+    return parts.join(' · ');
+  }
+
+  // 비서실 공통 매뉴얼 8단계 업무 상태 + 보고 5항목(2026-12-21)
+  var WORK_STAGE_ORDER = ['착수 승인 대기', '작업 중', '검수 대기', '검수 중', '수정 중', '재검수 중', '최종 승인 대기', '완료'];
+  var WORK_STAGE_CLASS = {
+    '착수 승인 대기': 'wait', '작업 중': 'working', '검수 대기': 'review', '검수 중': 'review', '수정 중': 'fix',
+    '재검수 중': 'recheck', '최종 승인 대기': 'final', '완료': 'done'
+  };
+  var REPORT_SUMMARY_KEYS = ['현재 작업', '완료한 작업', '다음 작업', '문제점', '지윤의 결정이 필요한 사항'];
+  function workStageOf(item) {
+    if (!item) return '';
+    var st = String(item.work_stage || '').trim();
+    if (WORK_STAGE_ORDER.indexOf(st) >= 0) return st;
+    if (isMgdTaskItem(item)) {
+      var meta = parseMgdTaskMeta(item);
+      var m = meta ? String(meta['업무 상태'] || '').trim() : '';
+      if (WORK_STAGE_ORDER.indexOf(m) >= 0) return m;
+    }
+    return '';
+  }
+  function workStageBadge(stage) {
+    var st = String(stage || '').trim();
+    if (WORK_STAGE_ORDER.indexOf(st) < 0) return null;
+    return h('span', 'work-stage-badge wst-' + (WORK_STAGE_CLASS[st] || 'wait'), '업무: ' + st);
+  }
+  function workStagesFromState() {
+    var out = {};
+    WORK_STAGE_ORDER.forEach(function (s) { out[s] = []; });
+    var g = (state.syncAis || {}).gpt || {};
+    var src = g.work_stages;
+    if (src && typeof src === 'object') {
+      Object.keys(src).forEach(function (k) { if (out[k] && Array.isArray(src[k])) out[k] = src[k].map(String); });
+      var total = WORK_STAGE_ORDER.reduce(function (n, s) { return n + out[s].length; }, 0);
+      if (total > 0) return out;
+    }
+    var seen = {};
+    (state.feed || []).forEach(function (i) {
+      if (!i) return;
+      var isTask = String(i.sync_key || '').indexOf('mgd-sheet:업무:') === 0;
+      var st = workStageOf(i);
+      if (isTask && st) seen[i.task_id || i.id] = st;
+    });
+    Object.keys(seen).forEach(function (tid) { if (out[seen[tid]]) out[seen[tid]].push(tid); });
+    return out;
+  }
+  function reportSummaryFromState() {
+    var g = (state.syncAis || {}).gpt || {};
+    var src = g.report_summary;
+    if (!src || typeof src !== 'object') return null;
+    var rows = [];
+    REPORT_SUMMARY_KEYS.forEach(function (k) {
+      var v = String(src[k] || '').trim();
+      if (v) rows.push({ k: k, v: v });
+    });
+    return rows.length ? rows : null;
+  }
+
   var SAFE_URL_RE = /^https?:\/\/[^\s]+$/i;
   function safeUrl(url) {
     var text = String(url || '').trim();
@@ -419,6 +537,10 @@
       var wb = workBadge(item.work_status);
       if (wb) row.appendChild(wb);
     }
+    var reviewStage = reviewStageOf(item);
+    if (reviewStage) row.appendChild(reviewStageBadge(reviewStage));
+    var workStage = workStageOf(item);
+    if (workStage && workStage !== reviewStage) row.appendChild(workStageBadge(workStage));
     if (item.final_approved) row.appendChild(h('span', 'work-badge ws-approved', '✓ 최종 승인'));
     if (item.execution_mode === 'manual_call' || item.needs_user_call) row.appendChild(h('span', 'target-chip is-manual', '✋ 수동 호출'));
     var link = refLink(item.ref_url);
@@ -4117,6 +4239,10 @@
       if (meta['담당 상태']) metaBits.push('담당 상태 ' + meta['담당 상태']);
       if (meta['결과 버전']) metaBits.push('결과 ' + meta['결과 버전']);
       if (meta['GPT 검수']) metaBits.push('GPT 검수 ' + meta['GPT 검수']);
+      var apStage = reviewStageOf(item) || String(meta['자동 검수'] || '').trim();
+      if (apStage) metaBits.push('자동 검수 ' + apStage);
+      var apWorkStage = workStageOf(item);
+      if (apWorkStage) metaBits.push('업무 상태 ' + apWorkStage);
       if (metaBits.length) li.appendChild(h('div', 'approval-meta', metaBits.join(' · ')));
     } else {
       li.appendChild(h('div', 'approval-text', summarize(oneLine(String(item.reply || item.message || '')), 80)));
@@ -4192,12 +4318,69 @@
       top.appendChild(aiStateBadge(ai, row));
       li.appendChild(top);
       li.appendChild(h('div', 'ai-card-progress', row.progress_status || '대기'));
+      if (ai === 'gpt') {
+        var stageSummary = reviewStageSummaryText();
+        if (stageSummary) li.appendChild(h('div', 'ai-card-review', 'GPT 검수: ' + stageSummary));
+      }
       var when = row.last_synced_at ? ('마지막 동기화 ' + fmtDateTime(row.last_synced_at)) : '마지막 동기화 아직 없음';
       li.appendChild(h('div', 'ai-card-when', when));
       if (row.needs_user_call) li.appendChild(h('div', 'ai-card-call', '⚠️ ' + (row.call_reason || '지윤 님 호출이 필요해요')));
       if (ai === 'gpt' || ai === 'gemini') li.appendChild(makeCallCopyBtn(ai, row));
       el.dashAiCards.appendChild(li);
     });
+
+    // GPT 자동 검수 5단계 + 수동 검수 분기 현황
+    if (el.reviewStageList) {
+      var reviewStages = reviewStagesFromState();
+      el.reviewStageList.innerHTML = '';
+      var reviewTotal = 0;
+      REVIEW_STAGE_ORDER.concat([REVIEW_MANUAL_STAGE]).forEach(function (stage) {
+        var ids = reviewStages[stage] || [];
+        reviewTotal += ids.length;
+        var li = h('li', 'review-stage-row rs-' + reviewStageClass(stage));
+        li.dataset.stage = stage;
+        var head = h('div', 'review-stage-head');
+        head.appendChild(h('span', 'review-stage-name', stage));
+        head.appendChild(h('span', 'review-stage-n', String(ids.length)));
+        li.appendChild(head);
+        var chips = h('div', 'review-stage-ids');
+        ids.forEach(function (tid) { chips.appendChild(h('span', 'id-chip', tid)); });
+        li.appendChild(chips);
+        el.reviewStageList.appendChild(li);
+      });
+      if (el.reviewStageCount) el.reviewStageCount.textContent = String(reviewTotal);
+      if (el.reviewStageEmpty) el.reviewStageEmpty.hidden = reviewTotal > 0;
+    }
+
+    // 8단계 업무 상태 현황
+    if (el.workStageList) {
+      var workStages = workStagesFromState();
+      el.workStageList.innerHTML = '';
+      var workTotal = 0;
+      WORK_STAGE_ORDER.forEach(function (stage) {
+        var ids = workStages[stage] || [];
+        workTotal += ids.length;
+        var li = h('li', 'work-stage-item wst-' + (WORK_STAGE_CLASS[stage] || 'wait'));
+        li.dataset.stage = stage;
+        var name = h('span', 'work-stage-name', stage);
+        var n = h('span', 'work-stage-n', String(ids.length));
+        li.appendChild(name); li.appendChild(n);
+        if (ids.length) li.title = ids.join(', ');
+        el.workStageList.appendChild(li);
+      });
+      if (el.workStageCount) el.workStageCount.textContent = String(workTotal);
+    }
+
+    // 핵심 요약 보고 5항목
+    if (el.reportSummaryList) {
+      var summaryRows = reportSummaryFromState();
+      el.reportSummaryList.innerHTML = '';
+      if (el.reportSummaryEmpty) el.reportSummaryEmpty.hidden = Boolean(summaryRows);
+      (summaryRows || []).forEach(function (row) {
+        el.reportSummaryList.appendChild(h('dt', 'report-summary-key', row.k));
+        el.reportSummaryList.appendChild(h('dd', 'report-summary-val', row.v));
+      });
+    }
 
     // 승인함
     if (el.approvalList) {
@@ -4244,6 +4427,10 @@
         var tdSt = document.createElement('td');
         var wb = workBadge(item.work_status);
         tdSt.appendChild(wb || h('span', 'work-badge', '상태 없음'));
+        var boardStage = reviewStageOf(item);
+        if (boardStage) tdSt.appendChild(reviewStageBadge(boardStage));
+        var boardWorkStage = workStageOf(item);
+        if (boardWorkStage && boardWorkStage !== boardStage) tdSt.appendChild(workStageBadge(boardWorkStage));
         if (item.priority === 'urgent') tdSt.appendChild(h('span', 'extra-badge is-urgent', '긴급'));
         tr.appendChild(tdSt);
         var tdWho = document.createElement('td');

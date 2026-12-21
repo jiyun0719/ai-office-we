@@ -2525,3 +2525,45 @@ body.modal-open { overflow: hidden; }
   .mroom { gap: 12px; padding: 12px 14px; }
   .ai-card { padding: 9px 8px; }
 }
+
+/* ---------------- GPT 자동 검수 5단계 + 수동 검수 분기 (2026-12-21) ---------------- */
+.review-badge {
+  flex: 0 0 auto; display: inline-flex; align-items: center;
+  font-size: 10.5px; font-weight: 800; line-height: 1.2; padding: 3px 8px;
+  border-radius: 999px; border: 1px solid #111214; background: #fff; color: #111214;
+  white-space: nowrap; word-break: keep-all;
+}
+.review-badge.rs-wait { border-color: #6B7280; color: #374151; }
+.review-badge.rs-run { border-color: #2563EB; color: #1D4ED8; background: #EFF6FF; }
+.review-badge.rs-fix { border-color: #B45309; color: #92400E; background: #FEF3C7; }
+.review-badge.rs-recheck { border-color: #2563EB; color: #1D4ED8; background: #EFF6FF; }
+.review-badge.rs-final { border-color: #15803D; color: #14532D; background: #ECFDF3; }
+.review-badge.rs-manual { border-color: #111214; background: #111214; color: #fff; }
+.review-stage-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
+.review-stage-row { border: 1.5px solid #D1D5DB; border-radius: 10px; padding: 7px 8px; display: flex; flex-direction: column; gap: 5px; min-width: 0; background: #fff; }
+.review-stage-row.rs-manual { grid-column: 1 / -1; border-color: #111214; }
+.review-stage-head { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.review-stage-name { font-size: 11px; font-weight: 800; color: #111827; word-break: keep-all; }
+.review-stage-n { font-size: 11px; font-weight: 800; color: #111827; border: 1px solid #111827; border-radius: 999px; padding: 0 6px; }
+.review-stage-ids { display: flex; flex-wrap: wrap; gap: 3px; min-height: 16px; }
+.review-stage-ids .id-chip { font-size: 10px; padding: 1px 6px; }
+.review-stage-hint { margin: 0; font-size: 10.5px; line-height: 1.45; color: #6B7280; word-break: keep-all; }
+.ai-card-review { font-size: 11px; font-weight: 700; color: #1D4ED8; word-break: keep-all; line-height: 1.35; }
+@media (max-width: 959px) {
+  .review-stage-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.dash-subhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 4px; padding-top: 8px; border-top: 1px solid #E5E7EB; }
+.work-stage-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px; }
+.work-stage-item { display: inline-flex; align-items: center; gap: 4px; border: 1px solid #D1D5DB; border-radius: 999px; padding: 2px 8px; background: #fff; font-size: 10.5px; font-weight: 700; color: #374151; white-space: nowrap; word-break: keep-all; }
+.work-stage-item.wst-done { border-color: #15803D; color: #14532D; }
+.work-stage-item.wst-working { border-color: #111827; color: #111827; }
+.work-stage-item.wst-review, .work-stage-item.wst-recheck { border-color: #2563EB; color: #1D4ED8; }
+.work-stage-item.wst-final { border-color: #15803D; color: #14532D; background: #ECFDF3; }
+.work-stage-item.wst-fix { border-color: #B45309; color: #92400E; background: #FEF3C7; }
+.work-stage-n { font-size: 10.5px; font-weight: 800; }
+.work-stage-badge { flex: 0 0 auto; display: inline-flex; align-items: center; font-size: 10.5px; font-weight: 800; line-height: 1.2; padding: 3px 8px; border-radius: 999px; border: 1px solid #111214; background: #fff; color: #111214; white-space: nowrap; word-break: keep-all; }
+.work-stage-badge.wst-done { border-color: #15803D; color: #14532D; background: #ECFDF3; }
+.work-stage-badge.wst-fix { border-color: #B45309; color: #92400E; background: #FEF3C7; }
+.report-summary-list { margin: 0; display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 4px 8px; }
+.report-summary-key { margin: 0; font-size: 10.5px; font-weight: 800; color: #111827; white-space: nowrap; word-break: keep-all; }
+.report-summary-val { margin: 0; font-size: 11px; color: #374151; line-height: 1.45; word-break: keep-all; overflow-wrap: anywhere; }

@@ -7,8 +7,8 @@
 <meta name="color-scheme" content="light only" />
 <meta name="format-detection" content="telephone=no" />
 <title>AI 비서실 V3.0 · 총괄 디렉터</title>
-<link rel="stylesheet" href="styles.css?v=3.1.2" />
-<script src="config.js?v=3.1.2"></script>
+<link rel="stylesheet" href="styles.css?v=3.1.3" />
+<script src="config.js?v=3.1.3"></script>
 </head>
 <body>
 <div class="phone">
@@ -127,6 +127,7 @@
               <span id="approval-count" class="count-chip">0</span>
             </div>
             <ul id="approval-list" class="approval-list"></ul>
+            <p id="approval-msg" class="approval-msg" role="status" hidden></p>
             <p id="approval-empty" class="empty small">승인을 기다리는 안건이 없어요.</p>
           </section>
 
@@ -539,6 +540,7 @@
           <span id="m-approval-count" class="count-chip">0</span>
         </div>
         <ul id="m-approval-list" class="approval-list m-approval-list"></ul>
+        <p id="m-approval-msg" class="approval-msg" role="status" hidden></p>
         <p id="m-approval-empty" class="empty small">승인을 기다리는 안건이 없어요.</p>
         <div class="m-approval-foot">
           <button id="m-approval-refresh" class="ghost-btn" type="button">새로고침</button>
@@ -625,6 +627,6 @@
 </div>
 
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="app.js?v=3.1.2"></script>
+<script src="app.js?v=3.1.3"></script>
 </body>
 </html>

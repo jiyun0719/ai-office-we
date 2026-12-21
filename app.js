@@ -72,6 +72,7 @@
     geminiNeeds: 0,
     geminiBusy: {},
     geminiCopied: false,
+    approvalAck: {},         // 조건부 통과 업무: 남은 필수 검수 조건 충족 확인 체크(항목 id -> true)
     /* V3.0 총괄 디렉터: 채널·프로젝트·회의 옵션·답장/인용·파일 첨부·사용량·이력·Drive 보관함 */
     channel: 'all',         // all | pickle | muse | gpt | gemini
     project: 'all',         // all | mgd | ai-office
@@ -224,6 +225,7 @@
     el.approvalList = $('approval-list');
     el.approvalEmpty = $('approval-empty');
     el.approvalCount = $('approval-count');
+    el.approvalMsg = $('approval-msg');
     el.taskBoard = $('task-board');
     el.taskBoardEmpty = $('task-board-empty');
     el.boardCount = $('board-count');
@@ -289,6 +291,7 @@
     el.mApprovalEmpty = $('m-approval-empty');
     el.mApprovalCount = $('m-approval-count');
     el.mApprovalRefresh = $('m-approval-refresh');
+    el.mApprovalMsg = $('m-approval-msg');
     el.panelMore = $('tab-more');
     el.moreMenu = document.querySelector('.more-menu');
     el.moreUserName = $('more-user-name');
@@ -3908,12 +3911,45 @@
     return meta ? String(meta['GPT 검수'] || '').trim() : '';
   }
 
-  function mgdReviewPassed(item, meta) {
+  function mgdReviewConditions(item) {
+    // 'GPT 검수 근거:' 줄에서 남은 필수 검수 조건 요약을 추출한다.
+    var lines = String((item && item.message) || '').split('\n');
+    for (var i = 0; i < lines.length; i++) {
+      var m = /^GPT 검수 근거:\s*(.*)$/.exec(String(lines[i] || '').trim());
+      if (m) return m[1].trim();
+    }
+    return '';
+  }
+
+  function summarizeConditions(text, maxLen) {
+    var t = oneLine(String(text || '')).trim();
+    if (!t) return '';
+    // 남은 조건 문장(필요·미완·미검증·미확인·조건·보존·검증·확인·승인·금지 등)만 골라 보여 준다.
+    var parts = t.split(/[.;]\s+/).map(function (s) { return s.trim(); }).filter(Boolean);
+    var picked = parts.filter(function (s) {
+      return /필요|미완|미검증|미확인|미검|조건|보존|검증|확인|승인|금지|필수|요구|한정/.test(s);
+    });
+    var out = picked.length ? picked.join(' ') : t;
+    if (out.length > maxLen) out = out.slice(0, maxLen - 1).trim() + '…';
+    return out;
+  }
+
+  function mgdReviewStatus(item, meta) {
+    // 'pass' | 'conditional' | 'blocked' — 서버 check_approval_gate 와 같은 기준.
     var verdict = mgdReviewVerdict(item, meta);
     var version = String((meta && meta['결과 버전']) || (item && (item.result_version || item.result_ver)) || '').trim();
-    if (!verdict || !version || version === '미제출') return false;
-    if (/미요청|미완료|수정\s*요청|반려|보류|대기|증빙\s*요청/.test(verdict)) return false;
-    return /검수\s*통과|조건부\s*통과/.test(verdict);
+    var sheetState = String((meta && meta['담당 상태']) || '').trim();
+    if (!version || version === '미제출') return 'blocked';
+    if (/보류|대기/.test(sheetState)) return 'blocked';
+    if (!verdict) return 'blocked';
+    if (/미요청|미완료|수정\s*요청|수정\s*대기|반려|보류|대기|증빙\s*요청/.test(verdict)) return 'blocked';
+    if (/조건부\s*통과/.test(verdict)) return 'conditional';
+    if (/검수\s*통과/.test(verdict) || verdict === '최종 승인') return 'pass';
+    return 'blocked';
+  }
+
+  function mgdReviewPassed(item, meta) {
+    return mgdReviewStatus(item, meta) !== 'blocked';
   }
 
   function mgdApprovalState(item, meta) {
@@ -3928,15 +3964,22 @@
     var startReq = String(meta['착수 요청'] || '').trim();
     var verdict = mgdReviewVerdict(item, meta);
     var version = String(meta['결과 버전'] || '').trim();
-    var reviewOk = mgdReviewPassed(item, meta);
+    var reviewStatus = mgdReviewStatus(item, meta);
+    var reviewOk = reviewStatus !== 'blocked';
+    var conditional = reviewStatus === 'conditional';
+    var conditions = conditional ? mgdReviewConditions(item) : '';
     var pendingFinal = false;
     var pendingStart = false;
     if (finalReq) pendingFinal = !decided('final', finalReq);
     else if (item.needs_approval === true || item.work_status === 'resubmit') pendingFinal = true;
     if (!pendingFinal && startReq) pendingStart = !decided('start', startReq);
-    if (pendingFinal) return { pending: true, kind: 'final', reviewOk: reviewOk, verdict: verdict, version: version };
-    if (pendingStart) return { pending: true, kind: 'start', reviewOk: true, verdict: verdict, version: version };
-    return { pending: false, kind: '', reviewOk: reviewOk, verdict: verdict, version: version };
+    if (pendingFinal) {
+      return { pending: true, kind: 'final', reviewOk: reviewOk, conditional: conditional, conditions: conditions, verdict: verdict, version: version };
+    }
+    if (pendingStart) {
+      return { pending: true, kind: 'start', reviewOk: true, conditional: false, conditions: '', verdict: verdict, version: version };
+    }
+    return { pending: false, kind: '', reviewOk: reviewOk, conditional: conditional, conditions: conditions, verdict: verdict, version: version };
   }
 
   function webApprovalRequestKind(item) {
@@ -4073,13 +4116,38 @@
     } else {
       li.appendChild(h('div', 'approval-text', summarize(oneLine(String(item.reply || item.message || '')), 80)));
     }
+    // 조건부 통과 최종 승인: 남은 필수 검수 조건을 보여 주고, 체크 전에는 최종 승인 버튼을 비활성화한다.
+    var conditional = kind === 'final' && !blocked && st.conditional === true;
+    var ackMap = state.approvalAck || (state.approvalAck = {});
+    var acked = Boolean(ackMap[item.id]);
+    if (conditional) {
+      var condBox = h('div', 'approval-conditions');
+      condBox.appendChild(h('div', 'approval-cond-label', '남은 필수 검수 조건 · 조건부 통과'));
+      var condText = summarizeConditions(st.conditions, 260);
+      var condBody = h('div', 'approval-cond-text', condText || 'GPT 검수 근거에 남은 조건이 적혀 있지 않아요. 시트의 GPT 검수 근거를 확인해 주세요.');
+      if (st.conditions) condBody.title = st.conditions;
+      condBox.appendChild(condBody);
+      li.appendChild(condBox);
+      var checkLabel = h('label', 'approval-cond-check');
+      var cb = document.createElement('input');
+      cb.type = 'checkbox';
+      cb.dataset.condAck = item.id;
+      cb.checked = acked;
+      checkLabel.appendChild(cb);
+      checkLabel.appendChild(h('span', '', '남은 필수 검수 조건을 확인·충족했습니다'));
+      li.appendChild(checkLabel);
+      li.appendChild(h('div', 'approval-cond-hint' + (acked ? ' is-ready' : ''), acked
+        ? '조건 충족 확인됨 · 이제 최종 승인할 수 있어요.'
+        : '체크하기 전에는 최종 승인 버튼이 비활성화됩니다.'));
+    }
     var foot = h('div', 'approval-foot');
     var link = refLink(item.ref_url);
     if (link) foot.appendChild(link);
     if (!blocked) {
       var b1 = h('button', 'approve-btn', kind === 'start' ? '🚀 착수 승인' : '✓ 최종 승인');
       b1.type = 'button'; b1.dataset.actApprove = item.id; b1.dataset.approved = '1'; b1.dataset.approvalKind = kind;
-      b1.disabled = Boolean(state.geminiBusy[item.id]);
+      if (conditional) b1.dataset.condRequired = '1';
+      b1.disabled = Boolean(state.geminiBusy[item.id]) || (conditional && !acked);
       var b2 = h('button', 'reject-btn', '↩ 반려');
       b2.type = 'button'; b2.dataset.actApprove = item.id; b2.dataset.approved = '0'; b2.dataset.approvalKind = kind;
       b2.disabled = Boolean(state.geminiBusy[item.id]);
@@ -4203,21 +4271,55 @@
     renderUsage();
   }
 
-  async function approveItem(id, approved) {
+  function approvalActionFromButton(btn) {
+    if (!btn || btn.disabled) return;
+    var id = btn.dataset.actApprove;
+    var approved = btn.dataset.approved === '1';
+    var kind = btn.dataset.approvalKind || '';
+    var needsCond = btn.dataset.condRequired === '1';
+    var acked = Boolean(state.approvalAck && state.approvalAck[id]);
+    if (approved && needsCond && !acked) return;
+    approveItem(id, approved, kind, approved && needsCond ? true : undefined);
+  }
+
+  function approvalAckFromInput(input) {
+    var id = input.dataset.condAck;
+    if (!id) return;
+    if (!state.approvalAck) state.approvalAck = {};
+    if (input.checked) state.approvalAck[id] = true; else delete state.approvalAck[id];
+    renderDashboard();
+  }
+
+  function setApprovalMessage(msg) {
+    [el.approvalMsg, el.mApprovalMsg].forEach(function (node) {
+      if (!node) return;
+      node.textContent = msg || '';
+      node.hidden = !msg;
+    });
+  }
+
+  async function approveItem(id, approved, approvalKind, conditionsMet) {
     if (state.geminiBusy[id]) return;
     state.geminiBusy[id] = true;
+    setApprovalMessage('');
     renderGeminiTasks();
     renderDashboard();
     try {
-      await api('/api/muse-chat/approve', { method: 'POST', body: { id: id, approved: approved } });
+      var body = { id: id, approved: approved };
+      if (approvalKind) body.approval_kind = approvalKind;
+      if (approved && conditionsMet) body.conditions_met = true;
+      await api('/api/muse-chat/approve', { method: 'POST', body: body });
       delete state.geminiBusy[id];
+      if (state.approvalAck) delete state.approvalAck[id];
       await refreshGemini();
       refreshRoom().catch(function () { /* 무시 */ });
       refreshDesk().catch(function () { /* 무시 */ });
       refreshDashboard().catch(function () { /* 무시 */ });
     } catch (e) {
       delete state.geminiBusy[id];
-      if (el.geminiSync) el.geminiSync.textContent = e.message || '승인 처리에 실패했어요';
+      var msg = e.message || '승인 처리에 실패했어요';
+      setApprovalMessage(msg);
+      if (el.geminiSync) el.geminiSync.textContent = msg;
       renderGeminiTasks();
       renderDashboard();
     }
@@ -4550,9 +4652,11 @@
     }
     if (el.mApprovalList) {
       el.mApprovalList.addEventListener('click', function (ev) {
-        var btn = ev.target.closest('[data-act-approve]');
-        if (!btn) return;
-        approveItem(btn.dataset.actApprove, btn.dataset.approved === '1');
+        approvalActionFromButton(ev.target.closest('[data-act-approve]'));
+      });
+      el.mApprovalList.addEventListener('change', function (ev) {
+        var inp = ev.target.closest('[data-cond-ack]');
+        if (inp) approvalAckFromInput(inp);
       });
     }
     if (el.mApprovalRefresh) {
@@ -4700,9 +4804,11 @@
     }
     if (el.approvalList) {
       el.approvalList.addEventListener('click', function (ev) {
-        var btn = ev.target.closest('[data-act-approve]');
-        if (!btn) return;
-        approveItem(btn.dataset.actApprove, btn.dataset.approved === '1');
+        approvalActionFromButton(ev.target.closest('[data-act-approve]'));
+      });
+      el.approvalList.addEventListener('change', function (ev) {
+        var inp = ev.target.closest('[data-cond-ack]');
+        if (inp) approvalAckFromInput(inp);
       });
     }
     if (el.taskBoard) {

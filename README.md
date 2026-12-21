@@ -141,3 +141,9 @@ PC(≥960px) 레이아웃·기능은 그대로 두고 `@media (max-width: 959px)
 - **호출 메시지 복사**: 홈 GPT/제미나이 카드·`+` 시트·더보기>제미나이 동기화 목록·PC 호출 요약 복사 모두 클립보드 내용 실측 확인(기존 기능 유지).
 - **키보드**: `visualViewport` 축소(오버레이형)와 `resizes-content` 뷰포트 축소 두 방식 모두 `--app-h` 반영, `.kb-open`으로 상태줄·요약 접기, 입력창·전송 버튼 가림 없음·전송 성공 확인. 정적 자산 버전 `?v=3.1.1`.
 - 검증: `qa/v3_final_verify_e2e.py` 363 checks(360/390/412 + PC), `qa/v3_mobile_e2e.py` 376 checks, `qa/v3_e2e.py` 96 checks — 스크린샷 `qa/shots/mobile-v3-verify/`.
+
+### 승인함 오표시 수정 · 조건부 통과 게이트 (2026-12-21) — v3.1.2 / v3.1.3
+
+- **v3.1.2 (`1ad351c`)**: `approvalState()`로 승인함 판별을 재작성해 `target_ai === 'jiyun'`이라는 이유만으로 `MGD-007` 같은 보류·미검수 업무가 승인함에 뜨지 않게 했다. 착수 승인(`🚀`)과 최종 승인(`✓`)을 구분하고, `미요청·수정 요청·반려·증빙 요청·보류·대기·미완료` 또는 `결과 버전 미제출` / `담당 상태 보류·대기` 업무에는 `검수 미완료 · 최종 승인 불가` 배지만 표시하며 최종 승인 버튼을 붙이지 않는다.
+- **v3.1.3**: `조건부 통과` 최종 승인 업무는 카드에 `남은 필수 검수 조건`(=`GPT 검수 근거`에서 추출한 조건 요약)을 표시하고, **`남은 필수 검수 조건을 확인·충족했습니다`** 체크박스를 체크하기 전까지 `✓ 최종 승인` 버튼을 비활성화한다. 체크 후 승인하면 서버로 `{approval_kind:'final', conditions_met:true}`를 보낸다(서버에서도 미전달 시 HTTP 400 차단). 승인 실패 사유는 승인함 아래 `#approval-msg` / `#m-approval-msg`에 표시한다. 정적 자산 버전 `?v=3.1.3`.
+- 검증: `qa/v3_approval_rules_e2e.py` 81 checks(PC·모바일 조건부 체크박스 게이트 + 서버 400 차단 실측), `qa/v3_e2e.py` 96 checks, `qa/v3_mobile_e2e.py` 376 checks, `qa/v3_final_verify_e2e.py` 363 checks — 스크린샷 `qa/shots/approval-rules/`.

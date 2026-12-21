@@ -2142,6 +2142,8 @@ body.modal-open { overflow: hidden; }
   #room-filter .room-search-wrap { height: 40px; border: 1px solid #D1D5DB; }
   #room-filter .room-cats { gap: 5px; }
   #room-filter .room-search { font-size: 13px; }
+  #room-filter .room-tools { flex-wrap: wrap; row-gap: 6px; }
+  #room-filter .room-search-wrap { flex: 1 1 140px; }
 
   /* 요약 카드: 얇은 선으로 */
   #room-summary.summary-card { flex: 0 0 auto; margin: 6px 12px 0; border: 1px solid #E5E7EB; border-radius: 12px; }
@@ -2179,6 +2181,11 @@ body.modal-open { overflow: hidden; }
   #tab-room .thread-preview { padding-left: 20px; }
   #tab-room .decision-box { border: 1px solid #E5E7EB; }
   #tab-room .item-act { border: 1px solid #D1D5DB; min-height: 34px; padding: 3px 10px; }
+  /* 모바일: 답장·인용·고정·공지·이력은 메시지 길게 누르기 또는 ⋮ 더보기 시트에서 연다 */
+  #tab-room .item-actions { justify-content: flex-end; padding: 0 2px 2px; }
+  #tab-room .item-actions .item-act:not(.item-act-more) { display: none; }
+  #tab-room .item-act-more { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0; border-radius: 999px; font-size: 20px; line-height: 1; color: #4B5563; }
+  #tab-room .bubble { -webkit-touch-callout: none; }
   #tab-room .pinned-strip { border: 1px solid #E5E7EB; }
   #tab-room .extra-badge { border-width: 1px; }
   #tab-room .unstoppable, #tab-room .unread-pill { border: 0; background: #111827; }
@@ -2273,6 +2280,51 @@ body.modal-open { overflow: hidden; }
     word-break: keep-all;
   }
   .sheet-act:active { background: #F3F4F6; }
+
+  /* 메시지 더보기(길게 누르기·⋮) 하단 시트 */
+  #msg-act-backdrop.sheet-backdrop { position: fixed; inset: 0; z-index: 38; background: rgba(17, 24, 39, 0.28); }
+  #msg-act-sheet.msg-act-sheet {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+    padding: 10px 14px calc(12px + env(safe-area-inset-bottom));
+    background: #fff;
+    border-top: 1px solid #E5E7EB;
+    border-radius: 16px 16px 0 0;
+    box-shadow: 0 -8px 24px rgba(17, 24, 39, 0.10);
+    max-height: 70dvh;
+    overflow-y: auto;
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior: contain;
+  }
+  #msg-act-sheet[hidden] { display: none !important; }
+  .msg-act-preview { font-size: 12.5px; color: #6B7280; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; word-break: keep-all; }
+  .msg-act-buttons { display: flex; flex-direction: column; gap: 6px; }
+  .msg-act-btn {
+    width: 100%;
+    min-height: 48px;
+    display: flex;
+    align-items: center;
+    padding: 0 14px;
+    border: 1px solid #E5E7EB;
+    border-radius: 12px;
+    background: #fff;
+    color: #111827;
+    font-family: inherit;
+    font-size: 14px;
+    font-weight: 700;
+    text-align: left;
+    cursor: pointer;
+    white-space: nowrap;
+    word-break: keep-all;
+  }
+  .msg-act-btn:active { background: #F3F4F6; }
+  .msg-act-btn.is-on { border-color: #2563EB; color: #1E40AF; background: #EFF6FF; }
 
   #room-form #room-reply-bar { grid-area: reply; }
   #room-form #room-attach { grid-area: attachi; }

@@ -43,6 +43,7 @@
     roomCat: 'all',          // all | game | meeting | general
     roomQuery: '',
     roomPendingOnly: false,
+    hideTest: true,           // 테스트·시험 기록은 기본 숨김(실제 업무 대화와 분리, 필터에서 보기 가능)
     roomOpen: {},            // 스레드 키 -> 펼침(true)/접힘(false). 없으면 해결됨만 접힘
     roomResolving: {},       // 스레드 키 -> 해결됨 표시 요청 중
     roomPinned: '',          // 요약 카드에 손으로 고정한 스레드 키(localStorage)
@@ -90,7 +91,8 @@
       sheetOpen: false,    // + 액션 시트
       filterOpen: false,   // 채팅방 목록 접기·펼치기 필터
       roomFilterOpen: false,
-      chatQuery: ''        // 채팅방 검색어
+      chatQuery: '',       // 채팅방 검색어
+      msgAct: null         // 길게 누르기/⋮ 더보기 액션 시트를 연 메시지 item id
     },
     roomSyncedAt: null
   };
@@ -275,6 +277,13 @@
     el.sheetReview = $('sheet-review');
     el.sheetCallCopy = $('sheet-call-copy');
     el.sheetBackdrop = $('sheet-backdrop');
+    el.roomHideTest = $('room-hide-test');
+    el.mchatHideTest = $('mchat-hide-test');
+    el.msgActSheet = $('msg-act-sheet');
+    el.msgActBackdrop = $('msg-act-backdrop');
+    el.msgActClose = $('msg-act-close');
+    el.msgActPreview = $('msg-act-preview');
+    el.msgActButtons = $('msg-act-buttons');
     el.panelApproval = $('tab-approval');
     el.mApprovalList = $('m-approval-list');
     el.mApprovalEmpty = $('m-approval-empty');
@@ -799,6 +808,7 @@
         if ([4, 6, 10, 20].indexOf(Number(p.collabTurns)) !== -1) state.collabTurns = Number(p.collabTurns);
         if (['all', 'game', 'meeting', 'general'].indexOf(p.roomCat) !== -1) state.roomCat = p.roomCat;
         if (p.roomPendingOnly === true) state.roomPendingOnly = true;
+        if (p.hideTest === false) state.hideTest = false;
         if (['all', 'pickle', 'muse', 'gpt', 'gemini'].indexOf(p.channel) !== -1) state.channel = p.channel;
         if (['all', 'mgd', 'ai-office'].indexOf(p.project) !== -1) state.project = p.project;
       }
@@ -814,7 +824,7 @@
     try {
       sessionStorage.setItem(PREF_KEY, JSON.stringify({
         target: state.target, mode: state.mode, turns: state.turns, collabTurns: state.collabTurns,
-        roomCat: state.roomCat, roomPendingOnly: state.roomPendingOnly,
+        roomCat: state.roomCat, roomPendingOnly: state.roomPendingOnly, hideTest: state.hideTest,
         channel: state.channel, project: state.project
       }));
     } catch (e) { /* 무시 */ }
@@ -1003,6 +1013,7 @@
   function visibleTab() { return state.tab; }
 
   function switchTab(tab, silent) {
+    closeMsgActSheet();
     state.tab = tab;
     el.tabs.forEach(function (btn) { btn.classList.toggle('is-active', btn.dataset.tab === tab); });
     el.panelDesk.hidden = tab !== 'dashboard';
@@ -1131,6 +1142,7 @@
 
   /* --------------------------------------------------- + 액션 시트 (모바일 입력창) */
   function setMobileSheet(open) {
+    if (open) closeMsgActSheet();
     state.mobile.sheetOpen = Boolean(open);
     if (el.roomForm) el.roomForm.classList.toggle('is-sheet-open', state.mobile.sheetOpen);
     if (el.roomPlus) el.roomPlus.setAttribute('aria-expanded', state.mobile.sheetOpen ? 'true' : 'false');
@@ -1610,6 +1622,22 @@
     return counts;
   }
 
+  // 테스트·시험 기록 판별: 실제 업무 대화와 섞이지 않게 기본 숨김(필터에서 보기 가능). 서버 데이터는 지우지 않는다.
+  function isTestItem(item) {
+    var msg = String((item && item.message) || '').trim();
+    var topic = String((item && item.topic) || '');
+    var head = msg.split('\n')[0] || '';
+    if (/^\[시험(\s|\]|$)/.test(msg)) return true;            // [시험 종료 · 시트 원복됨] 등
+    if (/^\[(테스트|E2E|QA|검증용)(\s|\]|-)/i.test(msg)) return true;
+    if (/회의실 연결 시험/.test(msg)) return true;                // 관리실 시트 동기화 연결 시험 글
+    if (/SYNCTEST|E2E-TEST/i.test(head + ' ' + topic)) return true;
+    return false;
+  }
+
+  function isTestThread(t) {
+    return Boolean(t && t.items && t.items.length) && t.items.every(isTestItem);
+  }
+
   function threadMatches(t, words) {
     var hay = [t.title, threadKickerOf(t)]
       .concat(t.items.map(itemSearchText))
@@ -1622,6 +1650,7 @@
     var q = state.roomQuery.trim().toLowerCase();
     var words = q ? q.split(/\s+/).filter(Boolean) : [];
     return threads.filter(function (t) {
+      if (state.hideTest && isTestThread(t)) return false;
       if (state.roomCat !== 'all' && t.cat !== state.roomCat) return false;
       if (state.roomPendingOnly && t.status !== 'pending') return false;
       // V3.0: 채널(전체 회의실 vs AI별 개별 방) · 프로젝트 필터
@@ -1688,6 +1717,7 @@
   // 항목의 확장 메타: 공지·고정·긴급·답장·인용·업무ID
   function itemExtras(item) {
     var row = h('div', 'item-extras');
+    if (isTestItem(item)) row.appendChild(h('span', 'extra-badge is-test', '🧪 테스트'));
     if (item.is_announcement) row.appendChild(h('span', 'extra-badge is-announce', '📢 공지'));
     if (item.pinned) row.appendChild(h('span', 'extra-badge is-pinned', '📌 고정'));
     if (item.priority === 'urgent') row.appendChild(h('span', 'extra-badge is-urgent', '🔥 긴급'));
@@ -1726,7 +1756,60 @@
     add(item.pinned ? 'is-on' : '', 'pin', item.pinned ? '📌 고정됨' : '📌 고정', '상단 고정 토글');
     add(item.is_announcement ? 'is-on' : '', 'announce', item.is_announcement ? '📢 공지됨' : '📢 공지', '전체 공지 토글');
     add('', 'audit', '🕘 이력', '변경 이력 보기');
+    // 모바일: 답장·인용·고정·공지·이력은 이 ⋮ 더보기(또는 메시지 길게 누르기)에서 연다.
+    var more = h('button', 'item-act item-act-more mobile-only', '⋮');
+    more.type = 'button';
+    more.dataset.msgMore = item.id;
+    more.title = '메시지 더보기';
+    more.setAttribute('aria-label', '메시지 더보기');
+    more.setAttribute('aria-haspopup', 'dialog');
+    row.appendChild(more);
     return row;
+  }
+
+  // 모바일 메시지 액션 시트(⋮ 또는 길게 누르기): 답장·인용·고정·공지·이력
+  function openMsgActSheet(item) {
+    if (!item || !el.msgActSheet) return;
+    if (state.mobile.sheetOpen) setMobileSheet(false);
+    state.mobile.msgAct = item.id;
+    state.mobile.msgActOpenedAt = Date.now();
+    if (el.msgActPreview) {
+      var raw = item.reply && item.status === 'done' ? item.reply : item.message;
+      el.msgActPreview.textContent = summarize(oneLine(stripRoleHints(String(raw || ''))), 80);
+    }
+    if (el.msgActButtons) {
+      el.msgActButtons.innerHTML = '';
+      var acts = [
+        ['reply', '↩ 답장', false],
+        ['quote', '❝ 인용', false],
+        ['pin', item.pinned ? '📌 고정됨' : '📌 고정', Boolean(item.pinned)],
+        ['announce', item.is_announcement ? '📢 공지됨' : '📢 공지', Boolean(item.is_announcement)],
+        ['audit', '🕘 이력', false]
+      ];
+      acts.forEach(function (a) {
+        var b = h('button', 'msg-act-btn' + (a[2] ? ' is-on' : ''), a[1]);
+        b.type = 'button';
+        b.dataset.msgAct = a[0];
+        b.dataset.id = item.id;
+        el.msgActButtons.appendChild(b);
+      });
+    }
+    el.msgActSheet.hidden = false;
+    if (el.msgActBackdrop) el.msgActBackdrop.hidden = false;
+  }
+
+  function closeMsgActSheet() {
+    state.mobile.msgAct = null;
+    if (el.msgActSheet) el.msgActSheet.hidden = true;
+    if (el.msgActBackdrop) el.msgActBackdrop.hidden = true;
+  }
+
+  function runItemAction(actItem, act) {
+    if (!actItem) return;
+    if (act === 'reply' || act === 'quote') startReply(actItem, act);
+    else if (act === 'pin') toggleItemFlag(actItem.id, 'pinned');
+    else if (act === 'announce') toggleItemFlag(actItem.id, 'is_announcement');
+    else if (act === 'audit') openAuditModal(actItem);
   }
 
   function decisionBlock(item) {
@@ -1766,6 +1849,8 @@
     } else if (item.stopped) {
       var smeta = officeMeta(item);
       if (smeta) nodes.push(smeta);
+      var sextras = itemExtras(item);
+      if (sextras) nodes.push(sextras);
       nodes.push(author === 'jiyun' ? mineBubble(item) : authorBubble(item));
       pushInterjections();
       nodes.push(stoppedNote(item));
@@ -1779,9 +1864,15 @@
       if (meta) nodes.push(meta);
       var extras = itemExtras(item);
       if (extras) nodes.push(extras);
-      nodes.push(author === 'jiyun' ? mineBubble(item) : authorBubble(item));
+      var ownBub = author === 'jiyun' ? mineBubble(item) : authorBubble(item);
+      ownBub.dataset.itemId = item.id;
+      nodes.push(ownBub);
       pushInterjections();
-      if (item.reply) nodes.push(theirsBubble(item));
+      if (item.reply) {
+        var replyBub = theirsBubble(item);
+        replyBub.dataset.itemId = item.id;
+        nodes.push(replyBub);
+      }
       else if (item.status === 'pending') nodes.push(h('div', 'waiting', '답변을 기다리는 중…'));
       if (!item.meeting_id) nodes.push(itemActions(item));
       var dec = decisionBlock(item);
@@ -1859,6 +1950,10 @@
       el.roomPendingOnly.textContent = '대기중만 보기 ' + (counts.pending || 0);
     }
     if (el.mchatPending) el.mchatPending.textContent = '대기중만 보기 ' + (counts.pending || 0);
+    if (el.roomHideTest) {
+      el.roomHideTest.classList.toggle('is-active', state.hideTest);
+      el.roomHideTest.setAttribute('aria-pressed', state.hideTest ? 'true' : 'false');
+    }
     if (el.mroomFilterToggle) {
       el.mroomFilterToggle.textContent = (roomFilterActive() || state.mobile.roomFilterOpen) ? '필터 닫기' : '필터';
     }
@@ -2038,7 +2133,8 @@
   }
 
   function renderRoom() {
-    var threads = buildThreads(state.feed);
+    var allThreads = buildThreads(state.feed);
+    var threads = state.hideTest ? allThreads.filter(function (t) { return !isTestThread(t); }) : allThreads;
     var counts = catCounts(threads);
     renderRoomCats(counts);
     renderRoomSummary(threads);
@@ -2293,6 +2389,7 @@
     var bestAt = '';
     (state.feed || []).forEach(function (i) {
       if (channelOf(i) !== ch) return;
+      if (state.hideTest && isTestItem(i)) return;
       var at = String(i.updated_at || i.replied_at || i.created_at || '');
       if (!best || at >= bestAt) { best = i; bestAt = at; }
     });
@@ -2335,6 +2432,7 @@
     var threads = buildThreads(state.feed);
     return threads.filter(function (t) {
       if (!t.items.some(function (i) { return channelOf(i) === ch; })) return false;
+      if (state.hideTest && isTestThread(t)) return false;
       if (!applyFilters) return true;
       if (state.roomCat !== 'all' && t.cat !== state.roomCat) return false;
       if (state.roomPendingOnly && t.status !== 'pending') return false;
@@ -2362,8 +2460,13 @@
       el.mchatPending.classList.toggle('is-active', state.roomPendingOnly);
       el.mchatPending.setAttribute('aria-pressed', state.roomPendingOnly ? 'true' : 'false');
     }
+    if (el.mchatHideTest) {
+      el.mchatHideTest.classList.toggle('is-active', state.hideTest);
+      el.mchatHideTest.setAttribute('aria-pressed', state.hideTest ? 'true' : 'false');
+    }
     var parts = [CAT_LABEL[state.roomCat] || '전체'];
     if (state.roomPendingOnly) parts.push('대기중만');
+    if (state.hideTest) parts.push('테스트 숨김');
     if (state.mobile.chatQuery && state.mobile.chatQuery.trim()) parts.push('"' + state.mobile.chatQuery.trim() + '"');
     if (el.mchatFilterSummary) el.mchatFilterSummary.textContent = parts.join(' · ');
     if (el.mchatFilterToggle) {
@@ -2391,7 +2494,7 @@
         at = m.at || at;
       }
       if (words.length) {
-        var hay = r.name + ' ' + preview + ' ' + (state.feed || []).filter(function (i) { return channelOf(i) === r.ch; }).map(itemSearchText).join(' ');
+        var hay = r.name + ' ' + preview + ' ' + (state.feed || []).filter(function (i) { return channelOf(i) === r.ch && !(state.hideTest && isTestItem(i)); }).map(itemSearchText).join(' ');
         hay = hay.toLowerCase();
         if (!words.every(function (w) { return hay.indexOf(w) !== -1; })) return;
       }
@@ -2435,7 +2538,7 @@
     var ch = state.mobile.room || state.channel || 'all';
     var labels = { all: '전체 회의실', pickle: '피클', muse: '뮤즈', gpt: 'GPT', gemini: '제미나이' };
     el.mchatTitle.textContent = labels[ch] || '전체 회의실';
-    var items = (state.feed || []).filter(function (i) { return channelOf(i) === ch; });
+    var items = (state.feed || []).filter(function (i) { return channelOf(i) === ch && !(state.hideTest && isTestItem(i)); });
     var pending = items.filter(function (i) { return i.status === 'pending'; }).length;
     var lastAt = '';
     items.forEach(function (i) {
@@ -2700,9 +2803,11 @@
     return {};
   }
 
+  // 조기 종료·긴급 중지는 진행 중인 회의(대기 중 meeting_id 항목)에서만 보여 준다.
+  // 1회 질문만 대기 중일 때는 표시하지 않는다.
   function updateStopBar() {
     if (!el.stopBar) return;
-    var show = pendingItems().length > 0;
+    var show = pendingItems().some(function (i) { return Boolean(i.meeting_id); });
     el.stopBar.hidden = !show;
   }
 
@@ -2726,7 +2831,7 @@
     } finally {
       state.stopping = false;
       el.stopMeeting.disabled = false;
-      el.stopMeeting.textContent = '🛑 회의 중지';
+      el.stopMeeting.textContent = '🛑 조기 종료';
       updateStopBar();
     }
   }
@@ -4410,6 +4515,32 @@
       });
     }
     if (el.sheetCallCopy) el.sheetCallCopy.addEventListener('click', function () { copyCallMessage(); });
+    if (el.msgActClose) el.msgActClose.addEventListener('click', closeMsgActSheet);
+    if (el.msgActBackdrop) el.msgActBackdrop.addEventListener('click', function () {
+      // 길게 누르기를 뗀 손이 새로 열린 배경을 바로 누르는 경우를 무시한다.
+      if (Date.now() - (state.mobile.msgActOpenedAt || 0) < 500) return;
+      closeMsgActSheet();
+    });
+    if (el.msgActButtons) {
+      el.msgActButtons.addEventListener('click', function (ev) {
+        var btn = ev.target.closest('[data-msg-act]');
+        if (!btn) return;
+        var it = feedItemById(btn.dataset.id);
+        var act = btn.dataset.msgAct;
+        closeMsgActSheet();
+        runItemAction(it, act);
+      });
+    }
+    function toggleHideTest() {
+      state.hideTest = !state.hideTest;
+      savePref();
+      renderRoom();
+      syncChatFilterUi();
+      renderChatList();
+      el.roomSync.textContent = state.hideTest ? '🧪 테스트 글을 숨기고 실제 업무 대화만 보여요.' : '🧪 테스트 글까지 함께 보여요.';
+    }
+    if (el.roomHideTest) el.roomHideTest.addEventListener('click', toggleHideTest);
+    if (el.mchatHideTest) el.mchatHideTest.addEventListener('click', toggleHideTest);
     if (el.moreMenu) {
       el.moreMenu.addEventListener('click', function (ev) {
         var btn = ev.target.closest('[data-more-nav]');
@@ -4582,15 +4713,16 @@
     }
     if (el.transcript) {
       el.transcript.addEventListener('click', function (ev) {
+        var moreBtn = ev.target.closest('[data-msg-more]');
+        if (moreBtn) {
+          openMsgActSheet(feedItemById(moreBtn.dataset.msgMore));
+          return;
+        }
         var actBtn = ev.target.closest('[data-act]');
         if (actBtn) {
           var actItem = (state.feed || []).filter(function (i) { return i.id === actBtn.dataset.id; })[0];
           if (!actItem) return;
-          var act = actBtn.dataset.act;
-          if (act === 'reply' || act === 'quote') startReply(actItem, act);
-          else if (act === 'pin') toggleItemFlag(actItem.id, 'pinned');
-          else if (act === 'announce') toggleItemFlag(actItem.id, 'is_announcement');
-          else if (act === 'audit') openAuditModal(actItem);
+          runItemAction(actItem, actBtn.dataset.act);
           return;
         }
         var openBtn = ev.target.closest('[data-open-item]');
@@ -4611,6 +4743,51 @@
       });
       el.transcript.addEventListener('scroll', function () {
         if (state.tab === 'room' && unreadCount() && nearBottom()) clearUnread();
+      });
+      // 모바일: 메시지 길게 누르기(480ms) 또는 컨텍스트 메뉴로 답장·인용·고정·공지·이력 시트 열기
+      var pressTimer = null;
+      var pressStart = null;
+      var pressFired = false;
+      function cancelLongPress() {
+        if (pressTimer) { clearTimeout(pressTimer); pressTimer = null; }
+        pressStart = null;
+      }
+      el.transcript.addEventListener('touchstart', function (ev) {
+        if (!isMobileViewport() || !ev.touches || ev.touches.length !== 1) return;
+        var node = ev.target.closest('[data-item-id]');
+        if (!node) return;
+        var t = ev.touches[0];
+        pressFired = false;
+        pressStart = { x: t.clientX, y: t.clientY, id: node.dataset.itemId };
+        if (pressTimer) clearTimeout(pressTimer);
+        pressTimer = setTimeout(function () {
+          pressTimer = null;
+          var id = pressStart && pressStart.id;
+          pressStart = null;
+          if (!id) return;
+          pressFired = true;
+          openMsgActSheet(feedItemById(id));
+        }, 480);
+      }, { passive: true });
+      el.transcript.addEventListener('touchmove', function (ev) {
+        if (!pressStart || !ev.touches || !ev.touches.length) return;
+        var t = ev.touches[0];
+        if (Math.abs(t.clientX - pressStart.x) > 10 || Math.abs(t.clientY - pressStart.y) > 10) cancelLongPress();
+      }, { passive: true });
+      el.transcript.addEventListener('touchend', function (ev) {
+        if (pressFired) {
+          pressFired = false;
+          try { ev.preventDefault(); } catch (e) { /* 무시 */ }
+        }
+        cancelLongPress();
+      });
+      el.transcript.addEventListener('touchcancel', function () { pressFired = false; cancelLongPress(); });
+      el.transcript.addEventListener('contextmenu', function (ev) {
+        if (!isMobileViewport()) return;
+        var node = ev.target.closest('[data-item-id]');
+        if (!node) return;
+        ev.preventDefault();
+        openMsgActSheet(feedItemById(node.dataset.itemId));
       });
     }
     if (el.roomUnread) {

@@ -130,3 +130,14 @@ PC(≥960px) 레이아웃·기능은 그대로 두고 `@media (max-width: 959px)
 - **폴링 안정화**: `renderRoom()`은 키 기반 증분 갱신(`syncTranscriptNodes`)으로 서명이 같은 스레드 카드는 기존 DOM 노드를 재사용한다(깜박임 없음). 위로 스크롤해 읽는 중이면 새 글이 와도 `scrollTop`을 유지하고, 맨 아래를 보고 있을 때만 따라 내려간다.
 - **안드로이드 Chrome / 삼성 인터넷**: `100dvh`·`env(safe-area-inset-*)`·`-webkit-overflow-scrolling: touch`·`overscroll-behavior`·`color-scheme: light only` 메타·`-webkit-text-size-adjust: 100%`.
 - 검증: `qa/v3_mobile_e2e.py` (360·390·412 각 130 checks, `qa/shots/mobile-v3/`), `qa/v3_e2e.py` (PC 1280 회귀 포함 96 checks).
+
+### 모바일 9항목 최종 보완 (2026-12-21) — v3.1.1
+
+기존 01e9611 디자인 방향은 그대로 두고 아래만 최소 보완했다(PC 레이아웃·기존 기능 유지).
+
+- **메시지 답장·인용·고정·공지·이력**: 모바일에서는 인라인 5버튼을 숨기고 메시지 오른쪽 `⋮` 더보기 버튼(44px) 또는 **메시지 길게 누르기(480ms)** 로 하단 액션 시트를 연다(터치 48px, 배경 탭·닫기로 닫힘). PC는 기존 인라인 버튼 그대로.
+- **조기 종료·긴급 중지**: 대기 중인 **회의(meeting_id)** 가 있을 때만 `#stop-bar` 표시. 1회 질문만 대기 중이면 숨김. 조기 종료 후 버튼 라벨(`🛑 조기 종료`) 원복.
+- **테스트 대화 분리**: `isTestItem()` 이 `[시험 …]`, `[테스트…]`, `회의실 연결 시험`, `SYNCTEST/E2E-TEST` 글을 테스트로 판별. 기본 **🧪 테스트 숨기기 ON**(채팅방 목록 필터 `#mchat-hide-test` · 대화창/PC 필터 `#room-hide-test`)으로 실제 업무·관리실 동기화 글과 분리하고, 끄면 `🧪 테스트` 배지와 함께 보인다. 서버 데이터는 지우지 않는 화면 필터다.
+- **호출 메시지 복사**: 홈 GPT/제미나이 카드·`+` 시트·더보기>제미나이 동기화 목록·PC 호출 요약 복사 모두 클립보드 내용 실측 확인(기존 기능 유지).
+- **키보드**: `visualViewport` 축소(오버레이형)와 `resizes-content` 뷰포트 축소 두 방식 모두 `--app-h` 반영, `.kb-open`으로 상태줄·요약 접기, 입력창·전송 버튼 가림 없음·전송 성공 확인. 정적 자산 버전 `?v=3.1.1`.
+- 검증: `qa/v3_final_verify_e2e.py` 363 checks(360/390/412 + PC), `qa/v3_mobile_e2e.py` 376 checks, `qa/v3_e2e.py` 96 checks — 스크린샷 `qa/shots/mobile-v3-verify/`.

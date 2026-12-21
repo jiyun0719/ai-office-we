@@ -3934,6 +3934,11 @@
     return out;
   }
 
+  function approvalAckSig(st) {
+    // 조건(버전·검수 근거)이 바뀌면 이전 체크를 자동으로 무효화한다.
+    return String((st && st.version) || '') + '|' + String((st && st.conditions) || '');
+  }
+
   function mgdReviewStatus(item, meta) {
     // 'pass' | 'conditional' | 'blocked' — 서버 check_approval_gate 와 같은 기준.
     var verdict = mgdReviewVerdict(item, meta);
@@ -4119,7 +4124,8 @@
     // 조건부 통과 최종 승인: 남은 필수 검수 조건을 보여 주고, 체크 전에는 최종 승인 버튼을 비활성화한다.
     var conditional = kind === 'final' && !blocked && st.conditional === true;
     var ackMap = state.approvalAck || (state.approvalAck = {});
-    var acked = Boolean(ackMap[item.id]);
+    var ackSig = approvalAckSig(st);
+    var acked = Boolean(ackMap[item.id]) && ackMap[item.id] === ackSig;
     if (conditional) {
       var condBox = h('div', 'approval-conditions');
       condBox.appendChild(h('div', 'approval-cond-label', '남은 필수 검수 조건 · 조건부 통과'));
@@ -4132,6 +4138,7 @@
       var cb = document.createElement('input');
       cb.type = 'checkbox';
       cb.dataset.condAck = item.id;
+      cb.dataset.condSig = ackSig;
       cb.checked = acked;
       checkLabel.appendChild(cb);
       checkLabel.appendChild(h('span', '', '남은 필수 검수 조건을 확인·충족했습니다'));
@@ -4146,7 +4153,7 @@
     if (!blocked) {
       var b1 = h('button', 'approve-btn', kind === 'start' ? '🚀 착수 승인' : '✓ 최종 승인');
       b1.type = 'button'; b1.dataset.actApprove = item.id; b1.dataset.approved = '1'; b1.dataset.approvalKind = kind;
-      if (conditional) b1.dataset.condRequired = '1';
+      if (conditional) { b1.dataset.condRequired = '1'; b1.dataset.condSig = ackSig; }
       b1.disabled = Boolean(state.geminiBusy[item.id]) || (conditional && !acked);
       var b2 = h('button', 'reject-btn', '↩ 반려');
       b2.type = 'button'; b2.dataset.actApprove = item.id; b2.dataset.approved = '0'; b2.dataset.approvalKind = kind;
@@ -4277,7 +4284,8 @@
     var approved = btn.dataset.approved === '1';
     var kind = btn.dataset.approvalKind || '';
     var needsCond = btn.dataset.condRequired === '1';
-    var acked = Boolean(state.approvalAck && state.approvalAck[id]);
+    var ackMap = state.approvalAck || {};
+    var acked = Boolean(ackMap[id]) && ackMap[id] === (btn.dataset.condSig || '');
     if (approved && needsCond && !acked) return;
     approveItem(id, approved, kind, approved && needsCond ? true : undefined);
   }
@@ -4286,7 +4294,7 @@
     var id = input.dataset.condAck;
     if (!id) return;
     if (!state.approvalAck) state.approvalAck = {};
-    if (input.checked) state.approvalAck[id] = true; else delete state.approvalAck[id];
+    if (input.checked) state.approvalAck[id] = input.dataset.condSig || true; else delete state.approvalAck[id];
     renderDashboard();
   }
 

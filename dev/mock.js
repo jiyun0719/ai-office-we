@@ -70,7 +70,8 @@
       message: '[자동 회의 4/4] 주제: 겨울 코디 예산\n\n> 지난 답변 (메타 뮤즈): "가격 차이가 2만원이면..."\n\n역할: 실행·기능 점검·근거 확인.\n이번이 마지막 턴입니다.',
       source: 'pickle', status: 'pending', reply: null,
       created_at: iso(12), replied_at: null, acked: false, meeting_id: 'mt_mock', topic: '겨울 코디 예산',
-      turn_index: 4, max_turns: 4, turns_left: 0, resolved: false, updated_at: null
+      turn_index: 4, max_turns: 4, turns_left: 0, resolved: false, updated_at: null,
+      mentions: [], receipt_state: 'sent'
     }
   ];
 
@@ -86,7 +87,8 @@
     ref_url: 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz123456/edit#gid=0',
     execution_mode: 'auto', sync_key: null, needs_user_call: false, final_approved: false, review_stage: '수정 중',
     priority: 'urgent', project_id: 'mgd', channel: 'pickle', pinned: false, is_announcement: false,
-    reply_to: null, quoted_text: null, needs_approval: false
+    reply_to: null, quoted_text: null, needs_approval: false,
+    mentions: ['pickle'], receipt_state: 'in_progress', received_at: iso(7), seen_at: iso(7), in_progress_at: iso(6), recheck_count: 1, rechecked_at: iso(1)
   });
   feed.push({
     id: 'it_mock_v3_2', task_id: 'tk-gem-001',
@@ -99,10 +101,49 @@
     ref_url: 'https://docs.google.com/spreadsheets/d/1AbCdEfGhIjKlMnOpQrStUvWxYz123456/edit#gid=0',
     execution_mode: 'manual_call', sync_key: 'sk-mock-001', needs_user_call: true, final_approved: false,
     priority: 'normal', project_id: 'ai-office', channel: 'gemini', pinned: true, is_announcement: true,
-    reply_to: null, quoted_text: null, needs_approval: false
+    reply_to: null, quoted_text: null, needs_approval: false,
+    mentions: ['gemini'], receipt_state: 'sent'
   });
 
   function copy(item) { return JSON.parse(JSON.stringify(item)); }
+
+  // @멘션 파싱(서버 meeting.parse_mentions 와 같은 규칙)과 미응답 재확인 목록 목 데이터
+  function mockMentions(text) {
+    var re = /@(피클(?:\s?ai)?|pickle(?:ai)?|뮤즈|muse|gpt|chatgpt|제미나이|gemini)(?![A-Za-z0-9])/gi;
+    var out = [], m;
+    while ((m = re.exec(String(text || '')))) {
+      var v = m[1].toLowerCase().replace(/\s+/g, '');
+      var key = (v === '피클' || v === '피클ai' || v === 'pickle' || v === 'pickleai') ? 'pickle'
+        : (v === '뮤즈' || v === 'muse') ? 'muse'
+        : (v === 'gpt' || v === 'chatgpt') ? 'gpt' : 'gemini';
+      if (out.indexOf(key) === -1) out.push(key);
+    }
+    return out;
+  }
+  var MOCK_UNANSWERED_MIN = 5;
+  function mockAlerts() {
+    var now = Date.now();
+    var rows = [];
+    feed.forEach(function (i) {
+      if (i.status !== 'pending' || i.stopped) return;
+      var created = new Date(i.created_at).getTime();
+      var age = isNaN(created) ? 0 : Math.max(0, (now - created) / 60000);
+      if (age < MOCK_UNANSWERED_MIN) return;
+      var owner = i.target_ai || ((i.source === 'web' || i.source === 'agent-room') ? 'muse' : i.source);
+      rows.push({
+        id: i.id, task_id: i.task_id || null, target_ai: owner,
+        target_label: { pickle: '피클AI', muse: '메타 뮤즈', gpt: 'GPT', gemini: '제미나이' }[owner] || owner,
+        source: i.source, channel: i.channel || 'all', author_ai: i.author_ai || 'jiyun',
+        work_status: i.work_status || null, receipt_state: i.receipt_state || 'sent',
+        receipt_label: { sent: '발송됨', received: '수신 확인', in_progress: '작업 시작', done: '완료' }[i.receipt_state || 'sent'] || '발송됨',
+        created_at: i.created_at, age_minutes: Math.round(age * 10) / 10,
+        message_preview: String(i.message || '').replace(/\s+/g, ' ').slice(0, 120),
+        meeting_id: i.meeting_id || null, recheck_count: Number(i.recheck_count || 0), rechecked_at: i.rechecked_at || null
+      });
+    });
+    rows.sort(function (a, b) { return b.age_minutes - a.age_minutes; });
+    return rows;
+  }
 
   // ?no=meeting 이면 회의 항목 없이(직전 회의 없음 상태 확인용) 응답한다.
   var noMeetings = /(?:^|[?&])no=meeting(?:&|$)/.test(String(location.search || ''));
@@ -227,6 +268,8 @@
           source: body.source || null, at: iso(0), images: body.images || []
         });
         var targetAi = body.target_ai ? String(body.target_ai) : null;
+        var mentions = mockMentions(body.message);
+        if (!targetAi && mentions.length && turns <= 1) targetAi = mentions[0];
         var authorAi = body.author_ai ? String(body.author_ai) : 'jiyun';
         var structured = Boolean(authorAi !== 'jiyun' || targetAi || body.work_status || body.ref_url || body.task_id || body.sync_key);
         var mockSource = turns > 1 ? 'agent-room'
@@ -256,7 +299,9 @@
           channel: body.channel || 'all', pinned: Boolean(body.pinned), is_announcement: Boolean(body.is_announcement),
           reply_to: body.reply_to || null, quoted_text: body.quoted_text || null,
           purpose: body.purpose || null, participants: body.participants || null,
-          pause_for_approval: Boolean(body.pause_for_approval), needs_approval: false
+          pause_for_approval: Boolean(body.pause_for_approval), needs_approval: false,
+          mentions: mentions, receipt_state: 'sent', received_at: null, seen_at: null, in_progress_at: null,
+          recheck_count: 0, rechecked_at: null, idempotency_key: body.idempotency_key || body.client_msg_id || null
         };
         feed.push(item);
         mockAudits.unshift({ at: iso(0), actor: 'jiyun07199@gmail.com', action: 'create', task_id: item.task_id, item_id: item.id, from_status: null, to_status: item.work_status, note: null });
@@ -372,9 +417,45 @@
           target.reply = body.reply;
           if (body.images) target.reply_images = body.images;
           target.replied_at = iso(0);
+          target.receipt_state = 'done';
+          target.received_at = target.received_at || iso(0);
+          target.seen_at = target.seen_at || iso(0);
           target.updated_at = iso(0);
         }
         return Promise.resolve({ ok: true, item: copy(target), duplicate: false, next: null });
+      }
+      if (path.indexOf('/api/muse-chat/receipt') === 0 && method === 'POST') {
+        var rIds = body.ids || (body.id ? [body.id] : []);
+        var desired = String(body.state || 'received');
+        var rUpdated = [], rDup = [];
+        rIds.forEach(function (rid) {
+          var r = feed.filter(function (i) { return i.id === rid; })[0];
+          if (!r) return;
+          var rank = { sent: 0, received: 1, in_progress: 2, done: 3 };
+          if (rank[desired] <= rank[r.receipt_state || 'sent']) { rDup.push(rid); rUpdated.push(copy(r)); return; }
+          r.receipt_state = desired;
+          r.seen_at = r.seen_at || iso(0);
+          r.received_at = r.received_at || iso(0);
+          if (desired === 'in_progress') r.in_progress_at = iso(0);
+          r.updated_at = iso(0);
+          rUpdated.push(copy(r));
+        });
+        return Promise.resolve({ ok: true, state: desired, updated: rUpdated.length - rDup.length, duplicate: rDup.length, duplicate_ids: rDup, items: rUpdated });
+      }
+      if (path.indexOf('/api/muse-chat/recheck') === 0 && method === 'POST') {
+        var rcIds = body.ids || (body.id ? [body.id] : []);
+        var rcTargets = feed.filter(function (i) {
+          if (i.status !== 'pending' || i.stopped) return false;
+          if (rcIds.length) return rcIds.indexOf(i.id) !== -1;
+          if (body.target_ai) {
+            var ow = i.target_ai || ((i.source === 'web' || i.source === 'agent-room') ? 'muse' : i.source);
+            return ow === body.target_ai;
+          }
+          if (body.all_pending) return true;
+          return mockAlerts().some(function (a) { return a.id === i.id; });
+        });
+        rcTargets.forEach(function (i) { i.recheck_count = Number(i.recheck_count || 0) + 1; i.rechecked_at = iso(0); });
+        return Promise.resolve({ ok: true, rechecked: rcTargets.length, skipped: [], items: rcTargets.map(copy), rechecked_at: iso(0), unanswered_alerts: mockAlerts(), unanswered_count: mockAlerts().length, unanswered_threshold_minutes: MOCK_UNANSWERED_MIN });
       }
       if (path.indexOf('/api/muse-chat/signal') === 0) {
         var p = feed.filter(function (i) { return i.status === 'pending'; });
@@ -434,10 +515,10 @@
       }
       if (path.indexOf('/api/sync-status') === 0) {
         var ais = {
-          pickle: { ai: 'pickle', execution_mode: 'auto', progress_status: '대기 1건 처리 중', last_synced_at: iso(2), needs_user_call: false, call_reason: null, key_configured: true, updated_at: iso(2), sync_count: 3 },
-          muse: { ai: 'muse', execution_mode: 'auto', progress_status: '새 글 없음', last_synced_at: iso(4), needs_user_call: false, call_reason: null, key_configured: true, updated_at: iso(4), sync_count: 2 },
-          gpt: { ai: 'gpt', execution_mode: 'manual_call', progress_status: 'MGD 동기화 완료 · 검수 요청 업무 1 · GPT 자동 검수: 검수 대기 1 · 최종 승인 대기 2 · GPT 수동 검수 대기 1', last_synced_at: iso(8), needs_user_call: true, call_reason: 'GPT 수동 검수 대기 1건(MGD-004)', key_configured: true, updated_at: iso(8), sync_count: 1, review_stages: { '검수 대기': ['MGD-012'], '검수 중': [], '수정 중': [], '재검수 중': [], '최종 승인 대기': ['MGD-002', 'MGD-011'], 'GPT 수동 검수 대기': ['MGD-004'] }, work_stages: { '착수 승인 대기': ['MGD-006'], '작업 중': [], '검수 대기': ['MGD-012', 'MGD-004'], '검수 중': [], '수정 중': [], '재검수 중': [], '최종 승인 대기': ['MGD-002', 'MGD-011'], '완료': ['MGD-001'] }, report_summary: { '현재 작업': 'MGD-012 실질 코드 검수 대기 · MGD-004 GPT 수동 검수 대기', '완료한 작업': 'MGD-001 최종 승인 완료', '다음 작업': '뮤즈·제미나이 검수 요청 Codex 연결', '문제점': 'PDF·이미지·3D 모델은 Codex PR 검수 불가(GPT 수동 검수 대기 1건)', '지윤의 결정이 필요한 사항': '최종 승인 대기 2건(MGD-002, MGD-011) 최종 승인 여부' } },
-          gemini: { ai: 'gemini', execution_mode: 'manual_call', progress_status: '시트 동기화 대기', last_synced_at: iso(5), needs_user_call: true, call_reason: 'tk-gem-001 정산 시트 검토', key_configured: false, updated_at: iso(5), sync_count: 0 }
+          pickle: { ai: 'pickle', execution_mode: 'auto', progress_status: '대기 1건 처리 중', last_synced_at: iso(2), last_checked_at: iso(1), last_seen_at: iso(1), last_checked_via: 'pending', check_count: 12, unread_count: 1, pending_count: 1, unacked_count: 0, in_progress_count: 1, open_count: 0, unacked_replies: 0, needs_user_call: false, call_reason: null, key_configured: true, updated_at: iso(2), sync_count: 3 },
+          muse: { ai: 'muse', execution_mode: 'auto', progress_status: '새 글 없음', last_synced_at: iso(4), last_checked_at: iso(3), last_seen_at: iso(3), last_checked_via: 'pending', check_count: 8, unread_count: 0, pending_count: 0, unacked_count: 0, in_progress_count: 0, open_count: 0, unacked_replies: 0, needs_user_call: false, call_reason: null, key_configured: true, updated_at: iso(4), sync_count: 2 },
+          gpt: { ai: 'gpt', execution_mode: 'manual_call', progress_status: 'MGD 동기화 완료 · 검수 요청 업무 1 · GPT 자동 검수: 검수 대기 1 · 최종 승인 대기 2 · GPT 수동 검수 대기 1', last_synced_at: iso(8), last_checked_at: iso(9), last_seen_at: iso(9), last_checked_via: 'sync-status', check_count: 4, unread_count: 0, pending_count: 0, unacked_count: 0, in_progress_count: 0, open_count: 0, unacked_replies: 0, needs_user_call: true, call_reason: 'GPT 수동 검수 대기 1건(MGD-004)', key_configured: true, updated_at: iso(8), sync_count: 1, review_stages: { '검수 대기': ['MGD-012'], '검수 중': [], '수정 중': [], '재검수 중': [], '최종 승인 대기': ['MGD-002', 'MGD-011'], 'GPT 수동 검수 대기': ['MGD-004'] }, work_stages: { '착수 승인 대기': ['MGD-006'], '작업 중': [], '검수 대기': ['MGD-012', 'MGD-004'], '검수 중': [], '수정 중': [], '재검수 중': [], '최종 승인 대기': ['MGD-002', 'MGD-011'], '완료': ['MGD-001'] }, report_summary: { '현재 작업': 'MGD-012 실질 코드 검수 대기 · MGD-004 GPT 수동 검수 대기', '완료한 작업': 'MGD-001 최종 승인 완료', '다음 작업': '뮤즈·제미나이 검수 요청 Codex 연결', '문제점': 'PDF·이미지·3D 모델은 Codex PR 검수 불가(GPT 수동 검수 대기 1건)', '지윤의 결정이 필요한 사항': '최종 승인 대기 2건(MGD-002, MGD-011) 최종 승인 여부' } },
+          gemini: { ai: 'gemini', execution_mode: 'manual_call', progress_status: '시트 동기화 대기', last_synced_at: iso(5), last_checked_at: null, last_seen_at: null, last_checked_via: null, check_count: 0, unread_count: 1, pending_count: 0, unacked_count: 0, in_progress_count: 0, open_count: 1, unacked_replies: 0, needs_user_call: true, call_reason: 'tk-gem-001 정산 시트 검토', key_configured: false, updated_at: iso(5), sync_count: 0 }
         };
         if (method === 'POST') {
           var t = ais[body.ai] || (ais[body.ai] = { ai: body.ai, sync_count: 0 });
@@ -446,7 +527,16 @@
           t.sync_count = (t.sync_count || 0) + 1;
           return Promise.resolve({ ok: true, status: copy(t), updated: Object.keys(body) });
         }
-        return Promise.resolve({ ok: true, ais: ais, server_time: iso(0) });
+        var alertsNow = mockAlerts();
+        return Promise.resolve({ ok: true, ais: ais, server_time: iso(0), unanswered_alerts: alertsNow, unanswered_count: alertsNow.length, unanswered_threshold_minutes: MOCK_UNANSWERED_MIN });
+      }
+      if (path.indexOf('/api/muse-chat/status') === 0 && method === 'GET') {
+        var alertsS = mockAlerts();
+        return Promise.resolve({ ok: true, is: {}, server_time: iso(0), unanswered_alerts: alertsS, unanswered_count: alertsS.length, unanswered_threshold_minutes: MOCK_UNANSWERED_MIN });
+      }
+      if (path.indexOf('/api/muse-chat/unanswered') === 0) {
+        var alertsU = mockAlerts();
+        return Promise.resolve({ ok: true, server_time: iso(0), unanswered_alerts: alertsU, unanswered_count: alertsU.length, unanswered_threshold_minutes: MOCK_UNANSWERED_MIN });
       }
       if (path.indexOf('/api/gemini/tasks') === 0) {
         var gRows = visible().filter(function (i) { return i.target_ai === 'gemini' || i.source === 'gemini'; });

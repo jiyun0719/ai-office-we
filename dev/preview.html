@@ -64,6 +64,7 @@
           <button class="alert-pill" type="button" data-jump="room">검수 <b id="alert-review-n">0</b></button>
           <button class="alert-pill" type="button" data-jump="approval">승인 대기 <b id="alert-approval-n">0</b></button>
           <button class="alert-pill is-call" type="button" data-jump="gemini">수동 호출 <b id="alert-call-n">0</b></button>
+          <button class="alert-pill" type="button" data-jump="unanswered">미응답 <b id="alert-unanswered-n">0</b></button>
         </div>
 
         <div class="dash-grid">
@@ -102,6 +103,16 @@
             </div>
             <div id="usage-grid" class="usage-grid"></div>
             <p id="usage-note" class="usage-note"></p>
+          </section>
+
+          <section class="dash-block unanswered-block" aria-label="미응답 메시지 재확인">
+            <div class="dash-block-head">
+              <span class="section-title-inline">미응답 메시지 재확인</span>
+              <span id="unanswered-count" class="count-chip">0</span>
+              <button id="unanswered-recheck" class="ghost-btn" type="button">재확인</button>
+            </div>
+            <ul id="unanswered-list" class="unanswered-list"></ul>
+            <p id="unanswered-empty" class="empty small">기준 시간을 넘기도록 답을 기다리는 메시지가 없어요.</p>
           </section>
 
           <section class="dash-block approvals-block" aria-label="승인함">
@@ -209,6 +220,7 @@
               <input id="room-search" class="room-search" type="search" placeholder="검색 · 업무ID·주제·내용·이름" autocomplete="off" aria-label="피드 검색" />
             </label>
             <button id="room-pending-only" class="ftoggle" type="button" aria-pressed="false" title="답변을 기다리는 안건만 보기">대기중만 보기</button>
+            <button id="room-mention-only" class="ftoggle" type="button" aria-pressed="false" title="@멘션이 붙은 안건만 보기">📣 멘션만</button>
           </div>
         </div>
 

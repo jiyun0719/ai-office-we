@@ -147,3 +147,11 @@ PC(≥960px) 레이아웃·기능은 그대로 두고 `@media (max-width: 959px)
 - **v3.1.2 (`1ad351c`)**: `approvalState()`로 승인함 판별을 재작성해 `target_ai === 'jiyun'`이라는 이유만으로 `MGD-007` 같은 보류·미검수 업무가 승인함에 뜨지 않게 했다. 착수 승인(`🚀`)과 최종 승인(`✓`)을 구분하고, `미요청·수정 요청·반려·증빙 요청·보류·대기·미완료` 또는 `결과 버전 미제출` / `담당 상태 보류·대기` 업무에는 `검수 미완료 · 최종 승인 불가` 배지만 표시하며 최종 승인 버튼을 붙이지 않는다.
 - **v3.1.3**: `조건부 통과` 최종 승인 업무는 카드에 `남은 필수 검수 조건`(=`GPT 검수 근거`에서 추출한 조건 요약)을 표시하고, **`남은 필수 검수 조건을 확인·충족했습니다`** 체크박스를 체크하기 전까지 `✓ 최종 승인` 버튼을 비활성화한다. 체크 후 승인하면 서버로 `{approval_kind:'final', conditions_met:true}`를 보낸다(서버에서도 미전달 시 HTTP 400 차단). 승인 실패 사유는 승인함 아래 `#approval-msg` / `#m-approval-msg`에 표시한다. 정적 자산 버전 `?v=3.1.3`.
 - 검증: `qa/v3_approval_rules_e2e.py` 81 checks(PC·모바일 조건부 체크박스 게이트 + 서버 400 차단 실측), `qa/v3_e2e.py` 96 checks, `qa/v3_mobile_e2e.py` 376 checks, `qa/v3_final_verify_e2e.py` 363 checks — 스크린샷 `qa/shots/approval-rules/`.
+
+### 메시지 수신·상태 보완 (2026-12-21) — v3.2.0 (`?v=3.2.0`)
+
+- **AI 카드**: `미확인 N` 배지(`.ai-card-unread`, 툴팁에 대기·수신 전·작업 시작 건수)와 **마지막 확인 시각 KST**(`.ai-card-checked`, 예 `12/21 23:45 KST`)를 4개 AI 카드와 제미나이 동기화 목록에 표시.
+- **상단 알림**: `미응답 N` 알약(`#alert-unanswered-n`, 모바일 요약 카드 `#m-alert-unanswered-n`) + 대시보드 `미응답 메시지 재확인` 블록(`#unanswered-list`). 항목별 `N분 경과`·수신 배지·재확인 횟수와 `🔁 이 항목 재확인` 버튼, 블록 머리의 `재확인` 버튼(미응답 전체)이 `POST /api/muse-chat/recheck` 를 부른다.
+- **수명주기 배지**: 발송됨(`lc-sent`) · 수신 확인(`lc-received`) · 작업 시작(`lc-in_progress`) · 완료(`lc-done`) 를 항목 메타에 표시(대상이 정해진 글·대기 글). 재확인 횟수 배지(`🔁 재확인 N회`)도 표시.
+- **@멘션**: 본문 속 `@뮤즈/@피클/@GPT/@제미나이` 를 `.mention-tag` 로 강조하고 항목에 `@` 배지 표시. 회의실 필터 `📣 멘션만`(`#room-mention-only`, 모바일 `#mchat-mention-only`)으로 멘션이 붙은 스레드만 볼 수 있다. 전송 시 `target_ai` 와 `client_msg_id` 를 함께 보내 중복 전송·담당 지정을 서버와 맞춘다.
+- 검증: `qa_receipt_status.py` (preview 목 데이터, 1280·390, 콘솔 오류 0 · 가로 스크롤 0), `qa_review_stage.py`, `qa/v3_final_verify_e2e.py` 363 checks(로컬 릴레이 + 실제 index.html, 360/390/412·PC 1280) 통과.

@@ -7,8 +7,8 @@
 <meta name="color-scheme" content="light only" />
 <meta name="format-detection" content="telephone=no" />
 <title>AI 비서실 V3.0 · 총괄 디렉터</title>
-<link rel="stylesheet" href="styles.css?v=3.1.4" />
-<script src="config.js?v=3.1.4"></script>
+<link rel="stylesheet" href="styles.css?v=3.2.0" />
+<script src="config.js?v=3.2.0"></script>
 </head>
 <body>
 <div class="phone">
@@ -71,6 +71,7 @@
             <button class="fchip" data-cat="general" role="tab" type="button">일반·기타</button>
           </div>
           <button id="mchat-pending" class="ftoggle" type="button" aria-pressed="false">대기중만 보기</button>
+          <button id="mchat-mention-only" class="ftoggle" type="button" aria-pressed="false" title="@멘션이 붙은 글만 보기">📣 멘션만</button>
           <button id="mchat-hide-test" class="ftoggle is-active" type="button" aria-pressed="true">🧪 테스트 숨기기</button>
         </div>
         <ul id="mchat-rooms" class="mchat-rooms" aria-label="채팅방"></ul>
@@ -93,6 +94,7 @@
           <button class="alert-pill" type="button" data-jump="room">검수 <b id="alert-review-n">0</b></button>
           <button class="alert-pill" type="button" data-jump="approval">승인 대기 <b id="alert-approval-n">0</b></button>
           <button class="alert-pill is-call" type="button" data-jump="gemini">수동 호출 <b id="alert-call-n">0</b></button>
+          <button class="alert-pill" type="button" data-jump="unanswered">미응답 <b id="alert-unanswered-n">0</b></button>
         </div>
 
         <!-- 모바일 전용 요약 카드 (PC의 dash-alerts는 그대로 두고 모바일만 2×2 요약 카드로 보여 준다) -->
@@ -101,6 +103,7 @@
           <button class="msum" type="button" data-mjump="work" aria-label="검수 요청"><span class="msum-label">검수 요청</span><b id="m-alert-review-n">0</b></button>
           <button class="msum is-call" type="button" data-mjump="call" aria-label="수동 호출 필요"><span class="msum-label">수동 호출 필요</span><b id="m-alert-call-n">0</b></button>
           <button class="msum" type="button" data-mjump="room" aria-label="미확인 답변"><span class="msum-label">미확인</span><b id="m-alert-unacked-n">0</b></button>
+          <button class="msum" type="button" data-mjump="unanswered" aria-label="미응답 메시지"><span class="msum-label">미응답</span><b id="m-alert-unanswered-n">0</b></button>
         </div>
 
         <div class="dash-grid">
@@ -139,6 +142,16 @@
             </div>
             <div id="usage-grid" class="usage-grid"></div>
             <p id="usage-note" class="usage-note"></p>
+          </section>
+
+          <section class="dash-block unanswered-block" aria-label="미응답 메시지 재확인">
+            <div class="dash-block-head">
+              <span class="section-title-inline">미응답 메시지 재확인</span>
+              <span id="unanswered-count" class="count-chip">0</span>
+              <button id="unanswered-recheck" class="ghost-btn" type="button">재확인</button>
+            </div>
+            <ul id="unanswered-list" class="unanswered-list"></ul>
+            <p id="unanswered-empty" class="empty small">기준 시간을 넘기도록 답을 기다리는 메시지가 없어요.</p>
           </section>
 
           <section class="dash-block approvals-block" aria-label="승인함">
@@ -256,6 +269,7 @@
               <input id="room-search" class="room-search" type="search" placeholder="검색 · 업무ID·주제·내용·이름" autocomplete="off" aria-label="피드 검색" />
             </label>
             <button id="room-pending-only" class="ftoggle" type="button" aria-pressed="false" title="답변을 기다리는 안건만 보기">대기중만 보기</button>
+            <button id="room-mention-only" class="ftoggle" type="button" aria-pressed="false" title="@멘션이 붙은 안건만 보기">📣 멘션만</button>
             <button id="room-hide-test" class="ftoggle is-active" type="button" aria-pressed="true" title="테스트·시험 기록을 실제 업무 대화와 분리해서 숨기기">🧪 테스트 숨기기</button>
           </div>
         </div>
@@ -647,6 +661,6 @@
 </div>
 
 <script src="https://accounts.google.com/gsi/client" async defer></script>
-<script src="app.js?v=3.1.4"></script>
+<script src="app.js?v=3.2.0"></script>
 </body>
 </html>

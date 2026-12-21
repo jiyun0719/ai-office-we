@@ -4105,6 +4105,13 @@
     return Boolean(item) && String(item.message || '').indexOf(MGD_TASK_HEAD) === 0;
   }
 
+  // AI 회의실 동기화 기록(ROOM-xxx). AI 간 회의·보고 글이므로 본문에 '승인 대기'가 있어도
+  // 지윤 님 승인함에는 올리지 않는다(기록·히스토리는 그대로 유지).
+  var ROOM_SYNC_HEAD = '[AI 회의실 동기화';
+  function isRoomSyncItem(item) {
+    return Boolean(item) && String(item.message || '').trim().indexOf(ROOM_SYNC_HEAD) === 0;
+  }
+
   function addMgdMetaPart(out, part) {
     var m = /^([^:]+):\s*(.*)$/.exec(String(part || '').trim());
     if (!m) return;
@@ -4219,6 +4226,7 @@
   }
 
   function webApprovalRequestKind(item) {
+    if (isRoomSyncItem(item)) return '';
     var explicit = String(item.approval_kind || item.approval_type || item.request_kind || '').trim().toLowerCase();
     if (explicit === 'start' || explicit === '착수' || explicit === '착수 승인') return 'start';
     if (explicit === 'final' || explicit === '최종' || explicit === '최종 승인') return 'final';
@@ -4232,6 +4240,8 @@
   function webApprovalState(item) {
     if (item.needs_approval === true) return { pending: true, kind: 'final', reviewOk: true, verdict: '', version: '' };
     if (item.work_status === 'resubmit') return { pending: true, kind: 'final', reviewOk: true, verdict: '', version: '' };
+    // AI 회의실 동기화(ROOM-xxx) 기록은 일반 AI 회의·보고 글이다. 실제 승인 플래그(needs_approval·재제출)가 있을 때만 승인함에 넣는다.
+    if (isRoomSyncItem(item)) return { pending: false, kind: '', reviewOk: true, verdict: '', version: '' };
     // 지윤 님 대상 글이라도 실제 '승인 요청'인 경우에만 승인함에 넣는다.
     if (item.target_ai === 'jiyun') {
       var kind = webApprovalRequestKind(item);

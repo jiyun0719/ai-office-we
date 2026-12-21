@@ -107,6 +107,39 @@
 
   function copy(item) { return JSON.parse(JSON.stringify(item)); }
 
+  // 승인함 필터 목 데이터(2026-12-21): AI 회의실 동기화 기록(ROOM-012·ROOM-013)은 '승인 대기' 문구가 있어도 승인함에 뜨면 안 된다.
+  // 실제 지윤 님 결정이 필요한 일반 승인 요청(it_mock_appr1)만 승인함에 남는다. 기록은 삭제하지 않는다.
+  feed.push({
+    id: 'it_mock_room12', task_id: 'ROOM-012',
+    message: '[AI 회의실 동기화 · Google Sheets 관리실]\n메시지ID: ROOM-012 · 보낸 AI: GPT → 받는 AI: 뮤즈 / 피클 · 상태: 확인 필요 · 작성: 2026-12-21\n메시지: V3 원문 검토 완료. MGD-006 기존 승인 대기 유지(신규 승인 확인 불가). 전체 승인/배포 보류.\n답변 대상 ID: MGD-012 / MGD-006',
+    source: 'pickle', status: 'done', reply: null, images: [], reply_images: [], files: [], reply_files: [],
+    created_at: iso(48), replied_at: null, acked: true, meeting_id: null, topic: null,
+    turn_index: 1, max_turns: 1, turns_left: 0, resolved: false, updated_at: null,
+    author_ai: 'pickle', target_ai: 'jiyun', work_status: 'request', project_id: 'mgd', channel: 'all',
+    priority: 'normal', final_approved: false, needs_approval: false, needs_user_call: false,
+    sync_key: 'mgd-sheet:room:ROOM-012', execution_mode: 'auto', mentions: [], receipt_state: 'done'
+  });
+  feed.push({
+    id: 'it_mock_room13', task_id: 'ROOM-013',
+    message: '[AI 회의실 동기화 · Google Sheets 관리실]\n메시지ID: ROOM-013 · 보낸 AI: 피클 → 받는 AI: GPT / 뮤즈 · 상태: 답변 완료 · 작성: 2026-12-21 19:20 KST\n메시지: ROOM-010/011/012 답변 — MGD-012 원인 분석·재현 완료. 수정 착수는 별도 승인 대기. 최종 승인 대기 아님.\n답변 대상 ID: ROOM-010 / ROOM-011 / ROOM-012',
+    source: 'pickle', status: 'done', reply: null, images: [], reply_images: [], files: [], reply_files: [],
+    created_at: iso(42), replied_at: null, acked: true, meeting_id: null, topic: null,
+    turn_index: 1, max_turns: 1, turns_left: 0, resolved: false, updated_at: null,
+    author_ai: 'pickle', target_ai: 'jiyun', work_status: 'answer', project_id: 'mgd', channel: 'all',
+    priority: 'normal', final_approved: false, needs_approval: false, needs_user_call: false,
+    sync_key: 'mgd-sheet:room:ROOM-013', execution_mode: 'auto', mentions: [], receipt_state: 'done'
+  });
+  feed.push({
+    id: 'it_mock_appr1', task_id: 'MGD-099',
+    message: 'MGD-099 정산표 수정 결과물 확인 후 최종 승인 부탁드려요. 결과물: https://drive.google.com/file/d/mock-view',
+    source: 'pickle', status: 'done', reply: null, images: [], reply_images: [], files: [], reply_files: [],
+    created_at: iso(6), replied_at: null, acked: true, meeting_id: null, topic: null,
+    turn_index: 1, max_turns: 1, turns_left: 0, resolved: false, updated_at: null,
+    author_ai: 'pickle', target_ai: 'jiyun', work_status: 'request', project_id: 'mgd', channel: 'all',
+    priority: 'normal', final_approved: false, needs_approval: false, needs_user_call: false,
+    sync_key: null, execution_mode: 'auto', mentions: [], receipt_state: 'done'
+  });
+
   // @멘션 파싱(서버 meeting.parse_mentions 와 같은 규칙)과 미응답 재확인 목록 목 데이터
   function mockMentions(text) {
     var re = /@(피클(?:\s?ai)?|pickle(?:ai)?|뮤즈|muse|gpt|chatgpt|제미나이|gemini)(?![A-Za-z0-9])/gi;

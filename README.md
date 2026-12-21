@@ -155,3 +155,8 @@ PC(≥960px) 레이아웃·기능은 그대로 두고 `@media (max-width: 959px)
 - **수명주기 배지**: 발송됨(`lc-sent`) · 수신 확인(`lc-received`) · 작업 시작(`lc-in_progress`) · 완료(`lc-done`) 를 항목 메타에 표시(대상이 정해진 글·대기 글). 재확인 횟수 배지(`🔁 재확인 N회`)도 표시.
 - **@멘션**: 본문 속 `@뮤즈/@피클/@GPT/@제미나이` 를 `.mention-tag` 로 강조하고 항목에 `@` 배지 표시. 회의실 필터 `📣 멘션만`(`#room-mention-only`, 모바일 `#mchat-mention-only`)으로 멘션이 붙은 스레드만 볼 수 있다. 전송 시 `target_ai` 와 `client_msg_id` 를 함께 보내 중복 전송·담당 지정을 서버와 맞춘다.
 - 검증: `qa_receipt_status.py` (preview 목 데이터, 1280·390, 콘솔 오류 0 · 가로 스크롤 0), `qa_review_stage.py`, `qa/v3_final_verify_e2e.py` 363 checks(로컬 릴레이 + 실제 index.html, 360/390/412·PC 1280) 통과.
+
+### 승인함 ROOM 기록 제외 (2026-12-21) — v3.2.1 (`?v=3.2.1`)
+
+- `isRoomSyncItem()` 추가: `[AI 회의실 동기화 · Google Sheets 관리실]`(ROOM-012·ROOM-013 등) 기록은 AI 간 회의·보고 글이므로 본문에 '승인 대기' 문구가 있어도 승인함(`approvalPending()` · 승인 대기 알림 · 모바일 승인함)에서 제외합니다. 실제 승인 플래그(`needs_approval === true`, `work_status === 'resubmit'`)가 있는 경우에만 승인함에 남습니다. 실제 지윤 님 승인 요청(MGD 업무·일반 '승인 요청' 글)은 그대로 표시하며, 피드·회의실 타임라인·기존 기록은 삭제하지 않습니다.
+- 검증: `qa_approval_room_filter.py` (preview 목 데이터 ROOM-012/013 제외 · MGD-099 승인 요청만 표시 · 피드/회의실 기록 유지 · 1280·390 콘솔 오류 0), `qa/v3_approval_rules_e2e.py` 81 checks, `qa/v3_final_verify_e2e.py` 363 checks 통과.

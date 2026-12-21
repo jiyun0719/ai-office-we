@@ -3860,12 +3860,115 @@
     }
   }
 
+  /* ---------------------------- 승인함 판별 (2026-12-21 · MGD-007 오표시 수정)
+     - 지윤 님 대상(target_ai === 'jiyun')이라는 이유만으로 승인함에 넣지 않는다.
+       클로드 담당 업무처럼 지윤 님에게 배정·메모된 글(담당 상태 보류/대기, 결과 버전 미제출, GPT 검수 미요청)은 승인 대상이 아니다.
+     - 실제 승인 대상: 명시적 승인 요청(needs_approval) · 재제출(resubmit) · 시트의 최종 요청/착수 요청(승인함 미결) · 지윤 님 대상 글 중 승인 요청 문구가 있는 경우.
+     - 착수 승인(start)과 최종 승인(final)을 구분하고, 최종 승인은 GPT 검수 통과/조건부 통과일 때만 버튼을 붙인다. */
+  var MGD_TASK_HEAD = '[MGD 업무 동기화';
+
+  function isMgdTaskItem(item) {
+    return Boolean(item) && String(item.message || '').indexOf(MGD_TASK_HEAD) === 0;
+  }
+
+  function addMgdMetaPart(out, part) {
+    var m = /^([^:]+):\s*(.*)$/.exec(String(part || '').trim());
+    if (!m) return;
+    var key = m[1].trim();
+    if (key) out[key] = m[2].trim();
+  }
+
+  function parseApprovalDecisions(text) {
+    // "APR-001-S1 착수 승인(2026-12-20) [참고] · APR-001-F1 최종 승인(...)" → [{id, kind, decision}]
+    return String(text || '').split(/\s+·\s+/).map(function (chunk) {
+      var m = /^(\S+)\s+(착수|최종)\s*(승인|반려|보류|대기)/.exec(String(chunk || '').trim());
+      if (!m) return null;
+      return { id: m[1], kind: m[2] === '착수' ? 'start' : 'final', decision: m[3] };
+    }).filter(Boolean);
+  }
+
+  function parseMgdTaskMeta(item) {
+    if (!isMgdTaskItem(item)) return null;
+    var out = { approvals: [] };
+    // 첫 구조화 블록(헤더~승인함 줄)만 읽는다. 아래 'GPT 검수 근거' 본문 문장은 읽지 않는다.
+    String(item.message || '').split('\n').slice(0, 9).forEach(function (line) {
+      var t = String(line || '').trim();
+      if (!t) return;
+      if (/^(업무ID|담당 상태|착수 허용|최종 요청|최종 승인):/.test(t)) {
+        t.split('·').forEach(function (part) { addMgdMetaPart(out, part); });
+      } else if (/^승인함:/.test(t)) {
+        out.approvals = parseApprovalDecisions(t.slice(t.indexOf(':') + 1));
+      }
+    });
+    return out;
+  }
+
+  function mgdReviewVerdict(item, meta) {
+    if (item && (item.gpt_review || item.review_verdict)) return String(item.gpt_review || item.review_verdict).trim();
+    return meta ? String(meta['GPT 검수'] || '').trim() : '';
+  }
+
+  function mgdReviewPassed(item, meta) {
+    var verdict = mgdReviewVerdict(item, meta);
+    var version = String((meta && meta['결과 버전']) || (item && (item.result_version || item.result_ver)) || '').trim();
+    if (!verdict || !version || version === '미제출') return false;
+    if (/미요청|미완료|수정\s*요청|반려|보류|대기|증빙\s*요청/.test(verdict)) return false;
+    return /검수\s*통과|조건부\s*통과/.test(verdict);
+  }
+
+  function mgdApprovalState(item, meta) {
+    meta = meta || { approvals: [] };
+    var approvals = meta.approvals || [];
+    function decided(kind, id) {
+      return approvals.some(function (a) {
+        return a.kind === kind && a.decision === '승인' && (!id || a.id === id);
+      });
+    }
+    var finalReq = String(meta['최종 요청'] || '').trim();
+    var startReq = String(meta['착수 요청'] || '').trim();
+    var verdict = mgdReviewVerdict(item, meta);
+    var version = String(meta['결과 버전'] || '').trim();
+    var reviewOk = mgdReviewPassed(item, meta);
+    var pendingFinal = false;
+    var pendingStart = false;
+    if (finalReq) pendingFinal = !decided('final', finalReq);
+    else if (item.needs_approval === true || item.work_status === 'resubmit') pendingFinal = true;
+    if (!pendingFinal && startReq) pendingStart = !decided('start', startReq);
+    if (pendingFinal) return { pending: true, kind: 'final', reviewOk: reviewOk, verdict: verdict, version: version };
+    if (pendingStart) return { pending: true, kind: 'start', reviewOk: true, verdict: verdict, version: version };
+    return { pending: false, kind: '', reviewOk: reviewOk, verdict: verdict, version: version };
+  }
+
+  function webApprovalRequestKind(item) {
+    var explicit = String(item.approval_kind || item.approval_type || item.request_kind || '').trim().toLowerCase();
+    if (explicit === 'start' || explicit === '착수' || explicit === '착수 승인') return 'start';
+    if (explicit === 'final' || explicit === '최종' || explicit === '최종 승인') return 'final';
+    var text = String(item.message || '');
+    if (!/승인\s*(요청|부탁|해\s*주세요|해줘|대기|필요)|승인을\s*요청/.test(text)) return '';
+    if (/착수\s*승인|\[착수\]|승인\s*종류\s*[:：]?\s*착수/.test(text)) return 'start';
+    if (/최종\s*승인|\[최종\]|승인\s*종류\s*[:：]?\s*최종/.test(text)) return 'final';
+    return 'final';
+  }
+
+  function webApprovalState(item) {
+    if (item.needs_approval === true) return { pending: true, kind: 'final', reviewOk: true, verdict: '', version: '' };
+    if (item.work_status === 'resubmit') return { pending: true, kind: 'final', reviewOk: true, verdict: '', version: '' };
+    // 지윤 님 대상 글이라도 실제 '승인 요청'인 경우에만 승인함에 넣는다.
+    if (item.target_ai === 'jiyun') {
+      var kind = webApprovalRequestKind(item);
+      if (kind) return { pending: true, kind: kind, reviewOk: true, verdict: '', version: '' };
+    }
+    return { pending: false, kind: '', reviewOk: true, verdict: '', version: '' };
+  }
+
+  function approvalState(item) {
+    if (!item || item.final_approved === true || item.resolved === true) return { pending: false, kind: '', reviewOk: false };
+    if (isMgdTaskItem(item)) return mgdApprovalState(item, parseMgdTaskMeta(item));
+    return webApprovalState(item);
+  }
+
   function approvalPending() {
-    return (state.feed || []).filter(function (i) {
-      if (i.final_approved === true || i.resolved === true) return false;
-      if (i.work_status === 'resubmit' || i.target_ai === 'jiyun' || i.needs_approval === true) return true;
-      return false;
-    }).filter(projectMatch);
+    return (state.feed || []).filter(function (i) { return approvalState(i).pending; }).filter(projectMatch);
   }
 
   async function refreshDashboard() {
@@ -3936,25 +4039,52 @@
   }
 
   function approvalItemNode(item) {
+    var st = approvalState(item);
+    var kind = st.kind === 'start' ? 'start' : 'final';
+    var blocked = kind === 'final' && st.reviewOk === false;
     var li = h('li', 'approval-item');
     li.dataset.id = item.id;
+    li.dataset.approvalKind = kind;
     var top = h('div', 'approval-top');
     top.appendChild(authorBadge(itemAuthor(item)));
     var wb = workBadge(item.work_status);
     if (wb) top.appendChild(wb);
     if (item.task_id) top.appendChild(h('span', 'id-chip', item.task_id));
+    if (blocked) {
+      var blockedBadge = h('span', 'approval-kind is-blocked', '검수 미완료 · 최종 승인 불가');
+      blockedBadge.title = 'GPT 검수: ' + (st.verdict || '미요청') + (st.version ? ' · 결과 버전: ' + st.version : '');
+      top.appendChild(blockedBadge);
+    } else {
+      top.appendChild(h('span', 'approval-kind ' + (kind === 'start' ? 'is-start' : 'is-final'), kind === 'start' ? '🚀 착수 승인' : '✓ 최종 승인'));
+    }
     li.appendChild(top);
-    li.appendChild(h('div', 'approval-text', summarize(oneLine(String(item.reply || item.message || '')), 80)));
+    if (isMgdTaskItem(item)) {
+      // 시트 동기화 업무는 첫 구조화 블록의 실제 상태만 보여 준다(업무명 · 담당 · 상태 · 결과 버전 · GPT 검수).
+      var meta = parseMgdTaskMeta(item) || {};
+      var lines = String(item.message || '').split('\n');
+      var taskLine = lines.filter(function (l) { return /^업무:/.test(String(l).trim()); })[0];
+      li.appendChild(h('div', 'approval-text', summarize(oneLine(taskLine ? taskLine.replace(/^업무:\s*/, '') : String(item.message || '')), 80)));
+      var metaBits = [];
+      if (meta['담당']) metaBits.push('담당 ' + meta['담당']);
+      if (meta['담당 상태']) metaBits.push('담당 상태 ' + meta['담당 상태']);
+      if (meta['결과 버전']) metaBits.push('결과 ' + meta['결과 버전']);
+      if (meta['GPT 검수']) metaBits.push('GPT 검수 ' + meta['GPT 검수']);
+      if (metaBits.length) li.appendChild(h('div', 'approval-meta', metaBits.join(' · ')));
+    } else {
+      li.appendChild(h('div', 'approval-text', summarize(oneLine(String(item.reply || item.message || '')), 80)));
+    }
     var foot = h('div', 'approval-foot');
     var link = refLink(item.ref_url);
     if (link) foot.appendChild(link);
-    var b1 = h('button', 'approve-btn', '✓ 최종 승인');
-    b1.type = 'button'; b1.dataset.actApprove = item.id; b1.dataset.approved = '1';
-    b1.disabled = Boolean(state.geminiBusy[item.id]);
-    var b2 = h('button', 'reject-btn', '↩ 반려');
-    b2.type = 'button'; b2.dataset.actApprove = item.id; b2.dataset.approved = '0';
-    b2.disabled = Boolean(state.geminiBusy[item.id]);
-    foot.appendChild(b1); foot.appendChild(b2);
+    if (!blocked) {
+      var b1 = h('button', 'approve-btn', kind === 'start' ? '🚀 착수 승인' : '✓ 최종 승인');
+      b1.type = 'button'; b1.dataset.actApprove = item.id; b1.dataset.approved = '1'; b1.dataset.approvalKind = kind;
+      b1.disabled = Boolean(state.geminiBusy[item.id]);
+      var b2 = h('button', 'reject-btn', '↩ 반려');
+      b2.type = 'button'; b2.dataset.actApprove = item.id; b2.dataset.approved = '0'; b2.dataset.approvalKind = kind;
+      b2.disabled = Boolean(state.geminiBusy[item.id]);
+      foot.appendChild(b1); foot.appendChild(b2);
+    }
     li.appendChild(foot);
     return li;
   }

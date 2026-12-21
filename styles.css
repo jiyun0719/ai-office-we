@@ -1683,8 +1683,28 @@ body { display: block; }
 .approval-list, .audit-list, .gemini-tasks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
 .approval-item { border: 1.5px solid #111827; border-radius: 10px; padding: 9px 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
 .approval-top { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.approval-kind {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.2;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid #111214;
+  background: #fff;
+  color: #111214;
+  white-space: nowrap;
+  word-break: keep-all;
+}
+.approval-kind.is-start { border-style: dashed; }
+.approval-kind.is-final { background: #111214; color: #fff; }
+.approval-kind.is-blocked { border-color: #e3a59d; background: #fff1f0; color: #a3261b; }
 .approval-text { font-size: 12.5px; line-height: 1.45; color: #111827; word-break: keep-all; }
+.approval-meta { font-size: 11px; line-height: 1.45; color: #4B5563; word-break: keep-all; }
 .approval-foot { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.approval-foot:empty { display: none; }
 .task-table-wrap { overflow-x: auto; }
 .task-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .task-table th { text-align: left; font-size: 10.5px; font-weight: 800; color: #4B5563; border-bottom: 2px solid #111827; padding: 4px 6px 5px; white-space: nowrap; word-break: keep-all; }
